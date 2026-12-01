@@ -2,6 +2,7 @@ import json
 import os
 from pathlib import Path
 import shlex
+import subprocess
 import sys
 import tempfile
 import time
@@ -11,6 +12,9 @@ from unittest.mock import patch
 from scripts.fablify import stop_gate
 from tests.helpers.hookrun import ROOT, run_launcher
 from tests.helpers.toyrepo import ToyRepo
+
+
+TRANSCRIPTS = ROOT / "tests" / "fixtures" / "transcripts"
 
 
 TOY_TEST = """\
@@ -147,6 +151,53 @@ class StopGateTests(unittest.TestCase):
                 self.assertIsNone(self.stop())
                 self.assertEqual(self.runs(), 0)
 
+    def test_unproven_claim_blocks_once_without_test_command(self):
+        self.repo.configure()
+        path = str(TRANSCRIPTS / "claim_without_proof.jsonl")
+        response = self.stop(transcript_path=path)
+        self.assertEqual(response["decision"], "block")
+        self.assertIn("show the output as proof", response["reason"])
+        self.assertIn("state that no tests exist", response["reason"])
+        self.assertIsNone(self.stop(active=True, transcript_path=path))
+        gate = json.loads((self.repo.root / ".fablify/state/gate.json").read_text())
+        self.assertEqual(gate["consecutive_blocks"], 1)
+
+        self.assertIsNone(self.stop(transcript_path=path, last_assistant_message="I edited the file."))
+        path = str(TRANSCRIPTS / "no_claim.jsonl")
+        self.assertEqual(self.stop(
+            transcript_path=path, last_assistant_message="All tests pass.",
+        )["decision"], "block")
+        self.assertEqual(self.runs(), 0)
+
+    def test_proof_unavailable_transcripts_and_configured_command(self):
+        self.repo.configure()
+        fixture = TRANSCRIPTS / "claim_with_proof.jsonl"
+        self.assertIsNone(self.stop(transcript_path=str(fixture)))
+        for command, decision in (
+            ("PYTHONDONTWRITEBYTECODE=1 python -m pytest -q", None),
+            ("echo 'x' ';' pytest", "block"),
+        ):
+            with self.subTest(command=command):
+                path = self.repo.write(
+                    "command.jsonl",
+                    fixture.read_text().replace('"python -m pytest -q"', json.dumps(command)),
+                )
+                response = self.stop(transcript_path=str(path))
+                self.assertEqual(response and response["decision"], decision)
+        for contents in (None, b"", b'{"type":\n\xff\n'):
+            with self.subTest(contents=contents):
+                path = self.repo.root / "transcript.jsonl"
+                if contents is not None:
+                    path.write_bytes(contents)
+                self.assertIsNone(self.stop(
+                    transcript_path=str(path), last_assistant_message="All tests pass.",
+                ))
+        self.assertEqual(self.runs(), 0)
+
+        self.repo.configure("python -m unittest")
+        self.assertIsNone(self.stop(transcript_path=str(TRANSCRIPTS / "claim_without_proof.jsonl")))
+        self.assertEqual(self.runs(), 1)
+
     def test_no_git_warns_once_per_session(self):
         sandbox = tempfile.TemporaryDirectory(dir=ROOT)
         self.addCleanup(sandbox.cleanup)
@@ -161,6 +212,11 @@ class StopGateTests(unittest.TestCase):
 
     def test_trivial_command_finishes_under_one_second(self):
         self.repo.configure('python -c "pass"')
+        # The budget covers the gate's own logic, not interpreter start-up, which
+        # can exceed one second on a loaded CI runner.
+        start = time.monotonic()
+        subprocess.run([sys.executable, "-c", "pass"], check=True)
+        baseline = time.monotonic() - start
         start = time.monotonic()
         self.assertIsNone(self.stop())
-        self.assertLess(time.monotonic() - start, 1)
+        self.assertLess(time.monotonic() - start - baseline, 1)

@@ -1,0 +1,4 @@
+{"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Edit", "input": {"file_path": "example.py"}}]}}
+{"type":
+{"type":"other"}
+{"type": "assistant", "message": {"content": [{"type": "text", "text": "All tests pass."}]}}

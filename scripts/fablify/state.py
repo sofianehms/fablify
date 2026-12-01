@@ -110,6 +110,13 @@ def write_json(path: str | os.PathLike, value: Any) -> None:
     write_text(path, json.dumps(value) + "\n")
 
 
+def remove_json(path: Path) -> None:
+    """Remove a JSON snapshot if present."""
+    with _prepare(path) as directory:
+        if _entry(directory, path.name) is not None:
+            os.unlink(path.name, dir_fd=directory)
+
+
 def write_text(path: str | os.PathLike, text: str, *, preserve_mode: bool = False) -> None:
     """Publish a UTF-8 snapshot, optionally retaining the destination mode."""
     path = Path(path)

@@ -41,7 +41,7 @@ worktree registration after use.
 
 | Event | Matcher | Command | Timeout | Reads | Writes | Runs | Can block? |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `PreToolUse` | `Edit\|Write\|MultiEdit` | `"${CLAUDE_PLUGIN_ROOT}/scripts/fablify-run" pre_edit` | 10 | Project configuration and, in ask mode, event file paths and added text, referenced path existence, and session read and finding state | Session `reads.json.lock` and `flagged.json` under `.fablify/state/sessions/` in ask mode | Git to locate the project root | Can pause an edit for confirmation in ask mode |
+| `PreToolUse` | `Edit\|Write\|MultiEdit` | `"${CLAUDE_PLUGIN_ROOT}/scripts/fablify-run" pre_edit` | 10 | Project configuration, project `.fablify/state/tdd.json` for non-test edits in strict TDD mode, and, in ask mode, event file paths and added text, referenced path existence, and session read and finding state | Session `reads.json.lock` and `flagged.json` under `.fablify/state/sessions/` in ask mode | Git to locate the project root | Can pause an edit for read-before confirmation in ask mode or when strict TDD mode has no recent failing test |
 
 ## What it never does
 

@@ -3,8 +3,9 @@
 import os
 from pathlib import Path
 import shlex
+import time
 
-from . import gitutil, proc, state, transcript
+from . import can_fail, gitutil, proc, state, transcript
 from .config import load_config
 from .hookio import run_hook
 
@@ -23,7 +24,49 @@ def _no_repository(cwd, session_id):
     return _warning("Stop gate needs a git repository")
 
 
-def _verify(root, path, command, settings, active):
+def _check_can_fail(root, config, gate, revision, fingerprint, deadline):
+    dirty = gitutil.is_dirty(root)
+    base = revision if dirty else gate.get("last_green_head")
+    if not base or (not dirty and base == revision):
+        return None
+
+    changed = gitutil.changed_files(root, base)
+    files = can_fail.analyze(root, base, changed, config, deadline).get("files", {})
+    new_pairs = []
+    reasons = []
+    warnings = []
+    seen = gate.get("can_fail_seen", [])
+    for file, status in files.items():
+        if status != "suspicious":
+            continue
+        message = (f"{file} passes on the previous code and does not test the change. "
+                   "Make it fail first or explain why it passes.")
+        pair = [file, fingerprint]
+        first_flag = pair not in seen
+        if first_flag:
+            new_pairs.append(pair)
+        if first_flag and config["can_fail"]["block_first"]:
+            reasons.append(message)
+        else:
+            warnings.append(message)
+
+    if reasons or warnings:
+        gate["can_fail_warning"] = "\n".join(reasons + warnings)
+        gate["can_fail_seen"] = (seen + new_pairs)[-200:]
+    if "unknown" in files.values():
+        warnings.append("Could not determine whether some changed tests can fail.")
+
+    response = {}
+    if reasons:
+        response.update(decision="block", reason="\n".join(reasons))
+    if warnings:
+        response["systemMessage"] = "\n".join(warnings)
+    return response or None
+
+
+def _verify(root, path, config, active, started):
+    command = config["test_cmd"]
+    settings = config["stop_gate"]
     gate = state.read_json(path, {})
     if not active and gate.get("consecutive_blocks", 0):
         gate["consecutive_blocks"] = 0
@@ -32,6 +75,8 @@ def _verify(root, path, command, settings, active):
     revision = gitutil.head(root)
     fingerprint = gitutil.fingerprint(root, revision=revision)
     if fingerprint == gate.get("last_green_fp"):
+        if config["can_fail"]["enabled"] and gate.get("can_fail_warning"):
+            return _warning(gate["can_fail_warning"])
         return None
     blocks = gate.get("consecutive_blocks", 0)
     if blocks >= settings["max_blocks"]:
@@ -51,9 +96,16 @@ def _verify(root, path, command, settings, active):
         output = proc.fence(proc.excerpt(result.output).removesuffix("\n"), "test output")
         return {"decision": "block", "reason": f"`{command}` exited with code {result.code}.\n{output}"}
 
-    gate.update(last_green_fp=fingerprint, last_green_head=revision, consecutive_blocks=0)
+    gate.pop("can_fail_warning", None)
+    response = None
+    if config["can_fail"]["enabled"]:
+        deadline = started + settings["timeout_s"] - 30
+        response = _check_can_fail(root, config, gate, revision, fingerprint, deadline)
+    blocked = response and response.get("decision") == "block"
+    gate.update(last_green_fp=fingerprint, last_green_head=revision,
+                consecutive_blocks=blocks + 1 if blocked else 0)
     state.write_json(path, gate)
-    return None
+    return response
 
 
 def _require_proof(root, cwd, event):
@@ -84,6 +136,7 @@ def _require_proof(root, cwd, event):
 
 def handle(event):
     """Return the Stop hook decision for the available test evidence."""
+    started = time.monotonic()
     cwd = Path(event.get("cwd") or os.getcwd()).resolve()
     root = gitutil.toplevel(cwd)
     config, _ = load_config(root or cwd)
@@ -98,7 +151,7 @@ def handle(event):
 
     path = state.state_dir(root) / "gate.json"
     with state.locked(path):
-        return _verify(root, path, command, settings, event.get("stop_hook_active", False))
+        return _verify(root, path, config, event.get("stop_hook_active", False), started)
 
 
 def main(argv):

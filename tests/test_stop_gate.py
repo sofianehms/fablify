@@ -38,7 +38,7 @@ class ProjectTests(unittest.TestCase):
 class StopGateTests(unittest.TestCase):
     def setUp(self):
         self.repo = ToyRepo(self)
-        self.repo.write(".gitignore", "__pycache__/\n")
+        self.repo.write(".gitignore", "__pycache__/\n.fablify/\n")
         self.repo.write("test_project.py", TOY_TEST)
         self.repo.write("mode.txt", "green")
         self.revision = self.repo.commit()
@@ -59,7 +59,7 @@ class StopGateTests(unittest.TestCase):
     def stop(self, active=False, **event):
         result = run_launcher(
             "stop_gate", {**self.event, "stop_hook_active": active, **event},
-            env={"PATH": self.path},
+            env={"PATH": self.path, "TMPDIR": str(self.repo.root / ".fablify")},
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stderr, "")
@@ -68,6 +68,97 @@ class StopGateTests(unittest.TestCase):
     def runs(self):
         path = self.repo.root / ".fablify/runs"
         return int(path.read_text()) if path.exists() else 0
+
+    def set_up_replay(self, profile="balanced", enabled=True):
+        self.repo.write(".fablify/config.json", json.dumps({
+            "profile": profile,
+            "test_cmd": "python -m unittest",
+            "can_fail": {"enabled": enabled},
+        }))
+
+    def write_suspicious_change(self):
+        self.repo.write("feature.py", "def feature():\n    return True\n")
+        self.repo.write("test_feature.py", """\
+import unittest
+
+
+class FeatureTests(unittest.TestCase):
+    def test_feature(self):
+        pass
+""")
+
+    def test_balanced_blocks_suspicious_test_once_then_warns(self):
+        self.set_up_replay()
+        self.write_suspicious_change()
+        response = self.stop()
+        self.assertEqual(response["decision"], "block")
+        self.assertIn("test_feature.py passes on the previous code", response["reason"])
+        self.assertIn("does not test the change", response["reason"])
+        self.assertIn("Make it fail first or explain why", response["reason"])
+        gate = json.loads((self.repo.root / ".fablify/state/gate.json").read_text())
+        self.assertEqual(gate["can_fail_seen"], [["test_feature.py", gate["last_green_fp"]]])
+        self.assertEqual(gate["consecutive_blocks"], 1)
+
+        self.assertEqual(self.stop(active=True), {"systemMessage": response["reason"]})
+        self.assertEqual(self.runs(), 1)
+
+    def test_lean_warns_about_suspicious_test_without_blocking(self):
+        self.set_up_replay(profile="lean")
+        self.write_suspicious_change()
+        response = self.stop()
+        self.assertEqual(set(response), {"systemMessage"})
+        self.assertIn("test_feature.py passes on the previous code", response["systemMessage"])
+        self.assertEqual(self.stop(), response)
+        self.assertEqual(self.runs(), 1)
+
+    def test_red_verification_does_not_run_can_fail(self):
+        self.set_up_replay()
+        self.write_suspicious_change()
+        self.repo.write("mode.txt", "red")
+        with patch.dict(os.environ, {"PATH": self.path}), patch.object(
+            stop_gate.can_fail, "analyze",
+        ) as analyze:
+            response = stop_gate.handle(self.event)
+        analyze.assert_not_called()
+        self.assertEqual(response["decision"], "block")
+        self.assertIn("exited with code 1", response["reason"])
+
+    def test_disabled_can_fail_does_not_run_after_green(self):
+        self.set_up_replay(enabled=False)
+        self.write_suspicious_change()
+        with patch.dict(os.environ, {"PATH": self.path}), patch.object(
+            stop_gate.can_fail, "analyze",
+        ) as analyze:
+            self.assertIsNone(stop_gate.handle(self.event))
+        analyze.assert_not_called()
+        self.assertEqual(self.runs(), 1)
+
+    def test_committed_change_replays_against_last_green_head(self):
+        self.set_up_replay()
+        self.assertIsNone(self.stop())
+        self.write_suspicious_change()
+        self.repo.commit()
+        self.repo.write("notes.txt", "Follow-up notes.\n")
+        committed = self.repo.commit()
+        self.assertEqual(self.repo.git("status", "--porcelain"), "")
+
+        response = self.stop()
+        self.assertEqual(response["decision"], "block")
+        self.assertIn("test_feature.py passes on the previous code", response["reason"])
+        gate = json.loads((self.repo.root / ".fablify/state/gate.json").read_text())
+        self.assertEqual(gate["last_green_head"], committed)
+
+    def test_unknown_replay_adds_a_warning(self):
+        self.set_up_replay()
+        self.write_suspicious_change()
+        self.repo.write(".fablify/config.json", json.dumps({
+            "test_cmd": "python -m unittest",
+            "stop_gate": {"timeout_s": 30},
+        }))
+        self.assertEqual(self.stop(), {
+            "systemMessage": "Could not determine whether some changed tests can fail.",
+        })
+        self.assertEqual(self.runs(), 1)
 
     def test_hook_registration(self):
         hooks = json.loads((ROOT / "hooks/hooks.json").read_text())["hooks"]

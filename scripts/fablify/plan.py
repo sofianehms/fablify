@@ -1,6 +1,7 @@
 """Validate plans and track progress in the active plan."""
 
 import argparse
+from dataclasses import dataclass
 from datetime import datetime, timezone
 import json
 from pathlib import Path
@@ -15,7 +16,34 @@ _CRITERION = re.compile(r"- \[([ xX])\] (AC[0-9]+): (\S.*)")
 _STEP = re.compile(r"- \[([ xX])\] (S[0-9]+): (\S.*?) \(verify: (\S.*)\)")
 
 
-def _checklist(rows, pattern, section):
+@dataclass(frozen=True)
+class ChecklistEntry:
+    """A checklist item and its zero-based line index."""
+
+    line: int
+    id: str
+    description: str
+    checked: bool
+
+
+@dataclass(frozen=True)
+class Step(ChecklistEntry):
+    """A checklist item with a verification command."""
+
+    verify: str
+
+
+@dataclass(frozen=True)
+class Plan:
+    """The parsed goal, scope and checklists."""
+
+    goal: str
+    allowed_files: tuple[str, ...]
+    criteria: tuple[ChecklistEntry, ...]
+    steps: tuple[Step, ...]
+
+
+def _checklist(rows, pattern, section, entry_type):
     entries = []
     identifiers = set()
     for index, line in rows:
@@ -26,16 +54,13 @@ def _checklist(rows, pattern, section):
         if identifier in identifiers:
             raise ValueError(f"Duplicate identifier {identifier} in ## {section}")
         identifiers.add(identifier)
-        entry = {"id": identifier, "description": description, "checked": mark != " "}
-        if command:
-            entry["verify"] = command[0]
-        entries.append((index, entry))
+        entries.append(entry_type(index, identifier, description, mark != " ", *command))
     if not entries:
         raise ValueError(f"## {section} must contain at least one entry")
-    return entries
+    return tuple(entries)
 
 
-def parse(text):
+def parse(text: str) -> Plan:
     """Return sections and checklist entries with their line offsets."""
     lines = text.splitlines(keepends=True)
     if not lines or not re.fullmatch(r"# Plan: \S.*", lines[0].strip()):
@@ -59,11 +84,12 @@ def parse(text):
     if not sections["Goal"]:
         raise ValueError("## Goal must describe the goal")
 
-    return {
-        "goal": "\n".join(line.strip() for _, line in sections["Goal"]),
-        "criteria": _checklist(sections["Acceptance criteria"], _CRITERION, "Acceptance criteria"),
-        "steps": _checklist(sections["Steps"], _STEP, "Steps"),
-    }
+    return Plan(
+        goal="\n".join(line.strip() for _, line in sections["Goal"]),
+        allowed_files=tuple(line.strip() for _, line in sections["Allowed files"]),
+        criteria=_checklist(sections["Acceptance criteria"], _CRITERION, "Acceptance criteria", ChecklistEntry),
+        steps=_checklist(sections["Steps"], _STEP, "Steps", Step),
+    )
 
 
 def _plan_path(root, slug):
@@ -75,38 +101,44 @@ def _plan_path(root, slug):
     return path
 
 
-def _current(plan):
-    return next((entry for _, entry in plan["steps"] if not entry["checked"]), None)
+def _current(plan: Plan) -> Step | None:
+    return next((step for step in plan.steps if not step.checked), None)
 
 
-def _truncate(summary, limit):
-    if len(summary) <= limit:
-        return summary
+def _truncate(value, limit):
+    if len(value) <= limit:
+        return value
     if limit == 0:
         return ""
-    prefix = summary[:limit - 1]
-    if prefix and not (prefix[-1].isspace() or summary[limit - 1].isspace()):
+    prefix = value[:limit - 1]
+    if prefix and not (prefix[-1].isspace() or value[limit - 1].isspace()):
         words = prefix.rsplit(maxsplit=1)
-        prefix = words[0] if len(words) == 2 else ""
+        if len(words) == 2:
+            prefix = words[0]
     return prefix.rstrip() + "…"
 
 
-def _summary(plan, limit):
+def _summary(plan: Plan, limit: int) -> str:
     current = _current(plan)
-    step = f'{current["id"]}: {current["description"]}' if current else "Done"
-    criteria = "\n".join(f'- {entry["id"]}: {entry["description"]}' for _, entry in plan["criteria"])
-    layout = "Goal: {}\nCurrent step: {}\nAcceptance criteria:\n{}"
-    budget = limit - len(layout.format("", "", ""))
-    if budget < 30:
-        return _truncate(layout.format(plan["goal"], step, criteria), limit)
+    step_label = f"Current step: {current.id}: " if current else "Current step: "
+    step = current.description if current else "Done"
+    layout = "Goal: {}\n" + step_label + "{}"
+    budget = limit - len(layout.format("", ""))
+    if budget < 2:
+        return _truncate(layout.format(plan.goal, step), limit)
 
-    # Keep both the goal and current step visible even when either is unusually long.
-    goal = plan["goal"]
-    primary_budget = budget - min(len(criteria), budget // 3)
-    goal_limit = max(primary_budget // 2, primary_budget - len(step))
-    goal = _truncate(goal, goal_limit) if len(goal) + len(step) > primary_budget else goal
-    step = _truncate(step, primary_budget - len(goal))
-    return layout.format(goal, step, _truncate(criteria, budget - len(goal) - len(step)))
+    # Give each field enough space to use its share when the other is short.
+    goal_limit = max(budget // 2, budget - len(step))
+    goal = _truncate(plan.goal, goal_limit)
+    step = _truncate(step, budget - len(goal))
+    summary = layout.format(goal, step)
+
+    heading = "\nAcceptance criteria:\n"
+    criteria_budget = limit - len(summary) - len(heading)
+    if criteria_budget > 0:
+        criteria = "\n".join(f"- {entry.id}: {entry.description}" for entry in plan.criteria)
+        summary += heading + _truncate(criteria, criteria_budget)
+    return summary
 
 
 def _dispatch(args):
@@ -140,12 +172,12 @@ def _dispatch(args):
     if args.command == "check":
         with state.locked(active_path):
             path, text, plan = _active_plan(root, active_path)
-            for index, entry in plan["steps"]:
-                if entry["id"] == args.step:
-                    if not entry["checked"]:
+            for entry in plan.steps:
+                if entry.id == args.step:
+                    if not entry.checked:
                         lines = text.splitlines(keepends=True)
-                        lines[index] = lines[index].replace("- [ ]", "- [x]", 1)
-                        state.write_text(path, "".join(lines))
+                        lines[entry.line] = lines[entry.line].replace("- [ ]", "- [x]", 1)
+                        state.write_text(path, "".join(lines), preserve_mode=True)
                     return {"status": "checked", "id": args.step}
             raise ValueError(f"Unknown step {args.step}")
 
@@ -156,7 +188,7 @@ def _dispatch(args):
     if current is None:
         return {"status": "done"}
     return {"status": "active", "step": {
-        "id": current["id"], "description": current["description"], "verify": current["verify"],
+        "id": current.id, "description": current.description, "verify": current.verify,
     }}
 
 

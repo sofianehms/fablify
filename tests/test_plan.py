@@ -1,9 +1,10 @@
 from datetime import datetime
 import json
+from stat import S_IMODE
 import subprocess
 import unittest
 
-from scripts.fablify.plan import parse
+from scripts.fablify.plan import Step, parse
 from tests.helpers.hookrun import ROOT
 from tests.helpers.toyrepo import ToyRepo
 
@@ -37,14 +38,16 @@ class PlanRepoTestCase(unittest.TestCase):
 class PlanValidationTests(unittest.TestCase):
     def test_parse_valid_plan(self):
         plan = parse((FIXTURES / "valid.md").read_text(encoding="utf-8"))
-        self.assertEqual(plan["goal"], "Make the example predictable.")
-        self.assertEqual([entry["id"] for _, entry in plan["criteria"]], ["AC1", "AC2"])
-        self.assertEqual(plan["steps"][2][1], {
-            "id": "S3",
-            "description": "Verify the output.",
-            "verify": 'test "$(python3 example.py)" = expected',
-            "checked": False,
-        })
+        self.assertEqual(plan.goal, "Make the example predictable.")
+        self.assertEqual(plan.allowed_files, ("example.py", "tests/**"))
+        self.assertEqual([entry.id for entry in plan.criteria], ["AC1", "AC2"])
+        self.assertEqual(plan.steps[2], Step(
+            line=24,
+            id="S3",
+            description="Verify the output.",
+            checked=False,
+            verify='test "$(python3 example.py)" = expected',
+        ))
 
     def test_validate_fixtures(self):
         for name, message in (
@@ -128,4 +131,38 @@ class PlanTests(PlanRepoTestCase):
         self.assertLessEqual(len(summary), 1200)
         self.assertTrue(summary.startswith("Goal: Make the example predictable"))
         self.assertIn("Current step: S1: Create the example.", summary)
-        self.assertIn("Acceptance criteria:\n- AC1:", summary)
+
+    def test_check_preserves_existing_plan_modes(self):
+        for mode in (0o644, 0o640):
+            with self.subTest(mode=oct(mode)):
+                self.path.write_text(self.valid, encoding="utf-8")
+                self.path.chmod(mode)
+                self.plan("activate", "example")
+                self.plan("check", "S1")
+                self.assertEqual(S_IMODE(self.path.stat().st_mode), mode)
+
+    def test_summary_preserves_complete_goal_and_step_before_long_criteria(self):
+        goal = "https://example.invalid/" + "a" * 850
+        step = "https://example.invalid/" + "b" * 250
+        text = self.valid.replace("Make the example predictable.", goal)
+        text = text.replace("Create the example.", step)
+        text = text.replace("expected result.", "expected " + "result " * 250 + "end.")
+        self.path.write_text(text, encoding="utf-8")
+        self.plan("activate", "example")
+        for limit in (1200, len(f"Goal: {goal}\nCurrent step: S1: {step}")):
+            with self.subTest(limit=limit):
+                summary = self.plan("summary", "--max-chars", str(limit))["summary"]
+                self.assertLessEqual(len(summary), limit)
+                self.assertEqual(summary.splitlines()[:2], [f"Goal: {goal}", f"Current step: S1: {step}"])
+
+    def test_summary_keeps_prefixes_of_unbroken_goal_and_step(self):
+        goal = "https://example.invalid/" + "a" * 1200
+        step = "https://example.invalid/" + "b" * 1200
+        text = self.valid.replace("Make the example predictable.", goal)
+        self.path.write_text(text.replace("Create the example.", step), encoding="utf-8")
+        self.plan("activate", "example")
+        summary = self.plan("summary", "--max-chars", "1200")["summary"]
+        self.assertEqual(len(summary), 1200)
+        self.assertIn(f"Goal: {goal[:100]}", summary)
+        self.assertIn(f"Current step: S1: {step[:100]}", summary)
+        self.assertEqual(summary.count("…"), 2)

@@ -4,6 +4,7 @@ import hashlib
 import os
 from pathlib import Path
 import stat
+import time
 
 from . import proc
 
@@ -64,21 +65,45 @@ def head(root):
     raise RuntimeError("Unable to resolve HEAD")
 
 
-def _untracked(root):
-    output = _output(root, "ls-files", "-z", "--others", "--exclude-standard", *_PATHS)
+def _untracked(root, *, timeout_s=5):
+    output = _output(root, "ls-files", "-z", "--others", "--exclude-standard", *_PATHS,
+                     timeout_s=timeout_s)
     return output.split("\0")[:-1]
 
 
-def _diff(root, base, *args):
+def _diff(root, base, *args, paths=_PATHS, timeout_s=5):
     if not base:
         base = _output(root, "hash-object", "-t", "tree", "--stdin").strip()
-    return _output(root, "diff", "--no-ext-diff", "--no-textconv", *args, base, *_PATHS)
+    return _output(root, "diff", "--no-ext-diff", "--no-textconv", *args, base,
+                   *paths, timeout_s=timeout_s)
 
 
-def changed_files(root, base):
+def changed_files(root, base, *, timeout_s=5):
     """Return sorted added, modified, and untracked paths relative to root."""
-    tracked = _diff(root, base, "--name-only", "-z", "--no-renames", "--diff-filter=AMT")
-    return sorted(set(tracked.split("\0")[:-1]) | set(_untracked(root)))
+    deadline = time.monotonic() + timeout_s
+    tracked = _diff(root, base, "--name-only", "-z", "--no-renames", "--diff-filter=AMT",
+                    timeout_s=timeout_s)
+    untracked = _untracked(root, timeout_s=max(0, deadline - time.monotonic()))
+    return sorted(set(tracked.split("\0")[:-1]) | set(untracked))
+
+
+def resolve_commit(root, ref, *, timeout_s=5):
+    """Resolve a revision to a commit before passing it to Git diff."""
+    return _output(root, "rev-parse", "--verify", "--end-of-options", ref + "^{commit}",
+                   timeout_s=timeout_s).strip()
+
+
+def deleted_files(root, base, *, timeout_s=5):
+    """Return paths removed from the working tree since base."""
+    return _diff(root, base, "--name-only", "-z", "--no-renames", "--diff-filter=D",
+                 timeout_s=timeout_s).split("\0")[:-1]
+
+
+def file_diff(root, base, file, *, timeout_s=5):
+    """Return the zero-context patch for a literal path."""
+    return _diff(root, base, "--unified=0", "--inter-hunk-context=0", "--no-renames", "--no-color",
+                 "--output-indicator-new=+", paths=("--", f":(literal){file}"),
+                 timeout_s=timeout_s)
 
 
 def _file_signature(path):

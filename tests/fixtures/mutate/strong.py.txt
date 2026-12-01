@@ -1,0 +1,11 @@
+import unittest
+
+from decision import decide
+
+
+class DecisionTests(unittest.TestCase):
+    def test_decisions(self):
+        for left, right, expected in [(1, 1, True), (2, 1, False), (3, 3, False)]:
+            events = []
+            self.assertIs(decide(left, right, events), expected)
+            self.assertEqual(events, ["decision"])

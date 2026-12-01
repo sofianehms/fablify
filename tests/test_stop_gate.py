@@ -2,6 +2,7 @@ import json
 import os
 from pathlib import Path
 import shlex
+import subprocess
 import sys
 import tempfile
 import time
@@ -211,6 +212,11 @@ class StopGateTests(unittest.TestCase):
 
     def test_trivial_command_finishes_under_one_second(self):
         self.repo.configure('python -c "pass"')
+        # The budget covers the gate's own logic, not interpreter start-up, which
+        # can exceed one second on a loaded CI runner.
+        start = time.monotonic()
+        subprocess.run([sys.executable, "-c", "pass"], check=True)
+        baseline = time.monotonic() - start
         start = time.monotonic()
         self.assertIsNone(self.stop())
-        self.assertLess(time.monotonic() - start, 1)
+        self.assertLess(time.monotonic() - start - baseline, 1)

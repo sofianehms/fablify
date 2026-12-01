@@ -21,7 +21,7 @@ def main(argv):
     try:
         if name is None:
             raise ValueError("Invalid module name")
-        importlib.import_module(f"fablify.{name}").main(argv[1:])
+        return importlib.import_module(f"fablify.{name}").main(argv[1:]) or 0
     except Exception as error:
         fail_open(name or "launcher", error, {})
     return 0

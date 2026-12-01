@@ -104,10 +104,14 @@ def read_json(path: str | os.PathLike, default: Any = None) -> Any:
 
 def write_json(path: str | os.PathLike, value: Any) -> None:
     """Publish a complete JSON snapshot by replacing the destination."""
+    write_text(path, json.dumps(value) + "\n")
+
+
+def write_text(path: str | os.PathLike, text: str) -> None:
+    """Publish a complete UTF-8 snapshot by replacing the destination."""
     path = Path(path)
-    content = (json.dumps(value) + "\n").encode("utf-8")
     with _prepare(path) as directory:
-        _replace(directory, path.name, content)
+        _replace(directory, path.name, text.encode("utf-8"))
 
 
 @contextmanager

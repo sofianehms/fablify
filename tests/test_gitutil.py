@@ -77,3 +77,30 @@ class GitUtilTests(unittest.TestCase):
         self.assertEqual(gitutil.head(repo.root), "")
         self.assertEqual(gitutil.changed_files(repo.root, ""), ["added.txt"])
         self.assertEqual(len(gitutil.fingerprint(repo.root)), 64)
+
+    def test_worktree_add_and_remove(self):
+        path = self.repo.root / "disposable"
+        gitutil.worktree_add(self.repo.root, path, self.base)
+        try:
+            self.assertEqual(gitutil.head(path), self.base)
+            self.assertEqual(self.repo.git("-C", str(path), "branch", "--show-current"), "")
+            (path / "tracked.txt").write_text("dirty", encoding="utf-8")
+        finally:
+            gitutil.worktree_remove(self.repo.root, path)
+        self.assertFalse(path.exists())
+        worktrees = self.repo.git("worktree", "list", "--porcelain").splitlines()
+        self.assertEqual([line for line in worktrees if line.startswith("worktree ")],
+                         [f"worktree {self.repo.root}"])
+
+    def test_is_dirty(self):
+        self.assertFalse(gitutil.is_dirty(self.repo.root))
+        self.repo.write("ignored.txt", "ignored")
+        self.assertFalse(gitutil.is_dirty(self.repo.root))
+        self.repo.write("untracked.txt", "new")
+        self.assertTrue(gitutil.is_dirty(self.repo.root))
+        self.repo.git("add", "untracked.txt")
+        self.assertTrue(gitutil.is_dirty(self.repo.root))
+        self.repo.commit()
+        self.assertFalse(gitutil.is_dirty(self.repo.root))
+        self.repo.write("tracked.txt", "modified")
+        self.assertTrue(gitutil.is_dirty(self.repo.root))

@@ -1,0 +1,14 @@
+#!/bin/sh
+
+if ! command -v python3 >/dev/null 2>&1 ||
+    ! python3 -E -s -B -c 'import sys; sys.exit(sys.version_info < (3, 9))' >/dev/null 2>&1
+then
+    printf '%s\n' '{"systemMessage": "Fablify: Python 3.9+ not found; hooks are disabled."}'
+    exit 0
+fi
+
+case $0 in
+    */*) script_dir=${0%/*} ;;
+    *) script_dir=. ;;
+esac
+exec python3 -E -s -B "$script_dir/main.py" "$@"

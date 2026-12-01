@@ -1,0 +1,9 @@
+{
+  "session_id": "example-session",
+  "cwd": "/example/project",
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Read",
+  "tool_input": {
+    "file_path": "/example/project/example.txt"
+  }
+}

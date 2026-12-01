@@ -1,0 +1,11 @@
+{
+  "session_id": "example-session",
+  "cwd": "/example/project",
+  "hook_event_name": "PreToolUse",
+  "tool_name": "Edit",
+  "tool_input": {
+    "file_path": "/example/project/example.txt",
+    "old_string": "before",
+    "new_string": "after"
+  }
+}

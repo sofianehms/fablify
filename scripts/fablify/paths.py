@@ -35,9 +35,10 @@ def _sensitive_parts(candidate):
     return False
 
 
-def read_text(path: str | PathLike) -> str:
+def read_text(path: str | PathLike, *, newline: str | None = None) -> str:
     """Read UTF-8 text after refusing sensitive paths."""
     path = Path(path).expanduser()
     if is_sensitive(path):
         raise PermissionError("Sensitive file")
-    return path.read_text(encoding="utf-8")
+    with path.open(encoding="utf-8", newline=newline) as stream:
+        return stream.read()

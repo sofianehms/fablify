@@ -19,11 +19,30 @@ def _git(cwd, *args, timeout_s=5):
     )
 
 
-def _output(root, *args):
-    result = _git(root, *args)
+def _output(root, *args, timeout_s=5):
+    result = _git(root, *args, timeout_s=timeout_s)
     if result.timed_out or result.code != 0:
         raise RuntimeError(f"Git {args[0]} failed")
     return result.output
+
+
+def worktree_add(root, path, base, *, timeout_s=5):
+    """Check out base in a new detached worktree."""
+    _output(root, "worktree", "add", "--detach", "--", str(path), base,
+            timeout_s=timeout_s)
+
+
+def worktree_remove(root, path):
+    """Force-remove a disposable worktree and prune stale registrations."""
+    try:
+        _output(root, "worktree", "remove", "--force", "--", str(path))
+    finally:
+        _output(root, "worktree", "prune")
+
+
+def is_dirty(root):
+    """Return whether Git reports staged, unstaged, or untracked changes."""
+    return bool(_output(root, "status", "--porcelain=v1", "--untracked-files=normal"))
 
 
 def toplevel(cwd):

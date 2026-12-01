@@ -170,7 +170,19 @@ class StopGateTests(unittest.TestCase):
 
     def test_proof_unavailable_transcripts_and_configured_command(self):
         self.repo.configure()
-        self.assertIsNone(self.stop(transcript_path=str(TRANSCRIPTS / "claim_with_proof.jsonl")))
+        fixture = TRANSCRIPTS / "claim_with_proof.jsonl"
+        self.assertIsNone(self.stop(transcript_path=str(fixture)))
+        for command, decision in (
+            ("PYTHONDONTWRITEBYTECODE=1 python -m pytest -q", None),
+            ("echo 'x' ';' pytest", "block"),
+        ):
+            with self.subTest(command=command):
+                path = self.repo.write(
+                    "command.jsonl",
+                    fixture.read_text().replace('"python -m pytest -q"', json.dumps(command)),
+                )
+                response = self.stop(transcript_path=str(path))
+                self.assertEqual(response and response["decision"], decision)
         for contents in (None, b"", b'{"type":\n\xff\n'):
             with self.subTest(contents=contents):
                 path = self.repo.root / "transcript.jsonl"

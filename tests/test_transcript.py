@@ -32,7 +32,7 @@ class TranscriptTests(unittest.TestCase):
                 self.assertTrue(transcript.claims_success(text))
         for text in (
             "Not all tests pass.", "The tests didn't pass.", "Not all green.",
-            "Pas tous les tests passent.", "Les tests ne passent pas.",
+            "Not everything passes.", "Pas tous les tests passent.", "Les tests ne passent pas.",
         ):
             with self.subTest(text=text):
                 self.assertFalse(transcript.claims_success(text))
@@ -42,6 +42,10 @@ class TranscriptTests(unittest.TestCase):
             "pytest", "python -m pytest -q", "python3 -m unittest", "unittest",
             "npm test", "npx vitest", "jest", "go test", "cargo test", "make test",
             "tox", "cd app && .venv/bin/pytest",
+            "PYTHONDONTWRITEBYTECODE=1 python -m pytest -q",
+            """cd app && LABEL='a ; b' CI=1 ".venv/bin/pytest" -q""",
+            "echo setup\nCI=1 npm test",
+            "CI=1 \\\npython3 -m unittest",
         ):
             with self.subTest(command=command):
                 bash = {"type": "tool_use", "name": "Bash", "input": {"command": command}}
@@ -50,7 +54,13 @@ class TranscriptTests(unittest.TestCase):
                     edit = {"type": "tool_use", "name": tool}
                     self.assertFalse(transcript.has_test_evidence([bash, edit]))
                     self.assertTrue(transcript.has_test_evidence([bash, edit, bash]))
-        for command in ("echo pytest", "python pytest.py", "npm run build", "pytest_report"):
+        for command in (
+            "echo pytest", "python pytest.py", "npm run build", "pytest_report",
+            "echo 'x' ';' pytest", 'echo "&&" pytest', r"echo \; pytest",
+            "echo '(' pytest ')'", "echo x # ; pytest",
+            "echo >& pytest", "echo CI=1 pytest",
+            "'CI=1' pytest", "CI='; pytest'",
+        ):
             with self.subTest(command=command):
                 bash = {"type": "tool_use", "name": "Bash", "input": {"command": command}}
                 self.assertFalse(transcript.has_test_evidence([bash]))
@@ -60,7 +70,16 @@ class TranscriptTests(unittest.TestCase):
         new = (FIXTURES / "no_claim.jsonl").read_bytes()
         with tempfile.TemporaryDirectory(dir=FIXTURES.parent.parent.parent) as directory:
             path = Path(directory) / "tail.jsonl"
-            path.write_bytes(old + b"x" * transcript.TAIL_LIMIT + b"\n" + new)
+            path.write_bytes(old + b"x" * (2 * 1024 * 1024) + b"\n" + new)
             self.assertEqual(
                 transcript.read_entries(path), transcript.read_entries(FIXTURES / "no_claim.jsonl"),
             )
+
+    def test_keeps_complete_record_at_tail_cutoff(self):
+        fixture = FIXTURES / "claim_with_proof.jsonl"
+        proof = fixture.read_bytes().splitlines(keepends=True)[-1]
+        self.assertEqual(transcript.TAIL_LIMIT, 2 * 1024 * 1024)
+        with tempfile.TemporaryDirectory(dir=FIXTURES.parent.parent.parent) as directory:
+            path = Path(directory) / "tail.jsonl"
+            path.write_bytes(b"ignored\n" + proof + b"x" * (2 * 1024 * 1024 - len(proof)))
+            self.assertTrue(transcript.has_test_evidence(transcript.read_entries(path)))

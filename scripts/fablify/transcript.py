@@ -1,5 +1,6 @@
 """Find test claims and test invocations in recent transcript records."""
 
+from collections.abc import Sequence
 import json
 import os
 from pathlib import Path
@@ -25,10 +26,16 @@ _TEST_COMMANDS = {
     ("npm", "test"), ("npx", "vitest"), ("go", "test"),
     ("cargo", "test"), ("make", "test"),
 }
-_COMMAND_SEPARATORS = {";", "&", "&&", "|", "||", "(", ")"}
+_SHELL_TOKEN = re.compile(
+    r"""(?P<comment>\#[^\n]*)|(?P<space>[ \t]+|\\\n)"""
+    r"""|(?P<word>(?:'[^']*'|"(?:\\.|[^"\\])*"|\\.|[<>]&|&>|[^\s'"\\;&|()])+)"""
+    r"""|(?P<separator>[;&|()\n])""",
+    re.DOTALL,
+)
+_ASSIGNMENT = re.compile(r"[a-zA-Z_][a-zA-Z_0-9]*\+?=")
 
 
-def read_entries(path):
+def read_entries(path: str | os.PathLike[str]) -> list[dict]:
     """Return recognized content blocks from the last two MiB of JSON Lines."""
     try:
         # Nonblocking open lets us reject pipes without waiting for a writer.
@@ -44,7 +51,8 @@ def read_entries(path):
         return []
 
     entries = []
-    for line in chunks[bool(start):]:
+    # The first line may already be a complete record at the cutoff.
+    for line in chunks:
         try:
             record = json.loads(line.decode("utf-8"))
         except (ValueError, RecursionError):
@@ -69,7 +77,7 @@ def read_entries(path):
     return entries
 
 
-def claims_success(text):
+def claims_success(text: str) -> bool:
     """Recognize common English and French test success claims."""
     return any(
         not _NEGATED_PREFIX.search(text[max(0, match.start() - 64):match.start()])
@@ -77,29 +85,43 @@ def claims_success(text):
     )
 
 
-def _is_test_command(command):
-    try:
-        lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
-        lexer.whitespace_split = True
-        words = list(lexer)
-    except ValueError:
+def _is_test_invocation(words: list[str]) -> bool:
+    if not words:
         return False
-
-    for index, word in enumerate(words):
-        if index and words[index - 1] not in _COMMAND_SEPARATORS:
-            continue
-        program = Path(word).name
-        args = words[index + 1:index + 3]
-        if program in _TEST_PROGRAMS or (program, *args[:1]) in _TEST_COMMANDS:
-            return True
-        if re.fullmatch(r"python(?:3(?:\.\d+)?)?", program) and args in (
-            ["-m", "pytest"], ["-m", "unittest"],
-        ):
-            return True
-    return False
+    program = Path(words[0]).name
+    args = words[1:3]
+    return (
+        program in _TEST_PROGRAMS
+        or (program, *args[:1]) in _TEST_COMMANDS
+        or (
+            re.fullmatch(r"python(?:3(?:\.\d+)?)?", program) is not None
+            and args in (["-m", "pytest"], ["-m", "unittest"])
+        )
+    )
 
 
-def has_test_evidence(entries):
+def _is_test_command(command: str) -> bool:
+    """Scan command segments while retaining quotes on separators and assignments."""
+    words = []
+    found = False
+    offset = 0
+    while offset < len(command):
+        token = _SHELL_TOKEN.match(command, offset)
+        if token is None:
+            return False
+        offset = token.end()
+        if token.lastgroup == "separator":
+            found = found or _is_test_invocation(words)
+            words.clear()
+        elif token.lastgroup == "word":
+            raw = token.group()
+            if not words and _ASSIGNMENT.match(raw):
+                continue
+            words.extend(shlex.split(raw))
+    return found or _is_test_invocation(words)
+
+
+def has_test_evidence(entries: Sequence[dict]) -> bool:
     """Look for a test invocation after the most recent recorded edit."""
     for entry in reversed(entries):
         if entry.get("type") != "tool_use":

@@ -46,3 +46,45 @@ class StateTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 state.append_jsonl(path, "over limit")
         self.assertEqual((path.parent / ".gitignore").read_text(), "*\n")
+
+    def test_writes_refuse_symlinked_ancestors(self):
+        target = self.root / "unrelated"
+        target.mkdir()
+        state_dir = state.state_dir(self.root)
+        session = state.session_dir(self.root, "session")
+        for parent in (state_dir.parent, state_dir, session.parent, session):
+            with self.subTest(parent=parent):
+                parent.parent.mkdir(parents=True, exist_ok=True)
+                parent.symlink_to(target, target_is_directory=True)
+                try:
+                    for write in (state.write_json, state.append_jsonl):
+                        with self.assertRaises(OSError):
+                            write(session / "data", {"version": 1})
+                    self.assertEqual(list(target.iterdir()), [])
+                finally:
+                    parent.unlink()
+
+    def test_writes_refuse_redirected_state_entries(self):
+        directory = state.state_dir(self.root)
+        directory.mkdir(parents=True)
+        target = self.root / "unrelated"
+        target.write_text("unchanged")
+        path = directory / "data"
+        for write, name in (
+            (state.write_json, "data"),
+            (state.write_json, ".gitignore"),
+            (state.append_jsonl, "data"),
+            (state.append_jsonl, "data.lock"),
+            (state.append_jsonl, "data.1"),
+        ):
+            with self.subTest(write=write.__name__, name=name):
+                entry = directory / name
+                entry.unlink(missing_ok=True)
+                entry.symlink_to(target)
+                try:
+                    with self.assertRaises(PermissionError):
+                        write(path, {})
+                    self.assertTrue(entry.is_symlink())
+                    self.assertEqual(target.read_text(), "unchanged")
+                finally:
+                    entry.unlink()

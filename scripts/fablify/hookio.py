@@ -1,10 +1,13 @@
 """Read hook events and return JSON responses without blocking on errors."""
 
+from __future__ import annotations
+
 from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
 import sys
+from typing import Any, Callable, Mapping
 
 from . import paths, state
 
@@ -13,7 +16,7 @@ EVENT_LIMIT = 10 * 1024 * 1024
 PLUGIN_DIR = Path(__file__).parent.parent.resolve()
 
 
-def fail_open(name, error, event):
+def fail_open(name: str, error: Exception, event: Mapping[str, Any]) -> int:
     """Report a failure without including event content or exception messages."""
     if os.environ.get("FABLIFY_DEBUG") == "1":
         raise error
@@ -40,7 +43,7 @@ def fail_open(name, error, event):
     return 0
 
 
-def run_hook(name, handler):
+def run_hook(name: str, handler: Callable[[dict[str, Any]], dict[str, Any] | None]) -> int:
     """Read one bounded JSON event, call handler and print its response."""
     event = {}
     try:

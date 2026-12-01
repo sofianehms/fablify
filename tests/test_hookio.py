@@ -1,9 +1,11 @@
+import fcntl
 import io
 import json
 import os
 from pathlib import Path
 import shutil
 import tempfile
+from time import monotonic
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -93,6 +95,41 @@ class HookTests(unittest.TestCase):
         result = run_launcher("probe.extra", {}, root=self.root, env={"GIT_CEILING_DIRECTORIES": str(ROOT)})
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("systemMessage", json.loads(result.stdout))
+        entry = json.loads((self.root / ".fablify/state/errors.log").read_text())
+        self.assertEqual(entry["type"], "ValueError")
+        self.assertEqual(entry["hook"], "launcher")
+
+    def test_launcher_skips_logging_when_lock_is_busy(self):
+        self.prepare_launcher()
+        directory = self.root / ".fablify/state"
+        directory.mkdir(parents=True)
+        log = directory / "errors.log"
+        env = {"GIT_CEILING_DIRECTORIES": str(ROOT)}
+        with (directory / "errors.log.lock").open("ab") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            start = monotonic()
+            result = run_launcher("probe", {"cwd": str(self.root)}, root=self.root, env=env)
+            self.assertLess(monotonic() - start, 1)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(result.stdout), {"systemMessage": "Fablify: hook failed."})
+            self.assertFalse(log.exists())
+
+        result = run_launcher("probe", {"cwd": str(self.root)}, root=self.root, env=env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(log.read_text())["type"], "RuntimeError")
+
+    def test_launcher_refuses_redirected_error_log(self):
+        self.prepare_launcher()
+        directory = self.root / ".fablify/state"
+        directory.mkdir(parents=True)
+        target = self.root / "unrelated"
+        target.write_text("unchanged")
+        (directory / "errors.log").symlink_to(target)
+        result = run_launcher("probe", {"cwd": str(self.root)}, root=self.root,
+                              env={"GIT_CEILING_DIRECTORIES": str(ROOT)})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), {"systemMessage": "Fablify: hook failed."})
+        self.assertEqual(target.read_text(), "unchanged")
 
     def test_launcher_without_python(self):
         result = run_launcher("probe", {}, env={"PATH": str(self.root)})

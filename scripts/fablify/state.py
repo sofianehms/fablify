@@ -1,11 +1,16 @@
 """Store project and session state with atomic JSON replacement."""
 
+from __future__ import annotations
+
+from contextlib import contextmanager
 import fcntl
 import json
 import os
 from pathlib import Path
 import re
-import tempfile
+import stat
+from typing import Any, Iterator
+from uuid import uuid4
 
 from .paths import fablify_dir, read_text
 
@@ -13,42 +18,83 @@ from .paths import fablify_dir, read_text
 LOG_LIMIT = 1024 * 1024
 
 
-def state_dir(root):
+def state_dir(root: str | os.PathLike) -> Path:
     """Return the state directory without creating it."""
     return fablify_dir(root) / "state"
 
 
-def session_dir(root, session_id):
+def session_dir(root: str | os.PathLike, session_id: str) -> Path:
     """Return a session directory after validating its identifier."""
     if not re.fullmatch(r"[A-Za-z0-9_-]+", session_id):
         raise ValueError("Invalid session identifier")
     return state_dir(root) / "sessions" / session_id
 
 
-def _replace(path, content):
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as temporary:
-        temporary_path = Path(temporary.name)
+def _entry(directory: int, name: str) -> os.stat_result | None:
+    try:
+        info = os.stat(name, dir_fd=directory, follow_symlinks=False)
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(info.st_mode):
+        raise PermissionError("State entries must be regular files")
+    return info
+
+
+def _replace(directory: int, name: str, content: bytes) -> None:
+    temporary = f".{uuid4().hex}.tmp"
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=directory)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(content)
+        _entry(directory, name)
+        os.replace(temporary, name, src_dir_fd=directory, dst_dir_fd=directory)
+    finally:
         try:
-            temporary.write(content)
-            temporary.close()
-            os.replace(temporary_path, path)
-        finally:
-            temporary_path.unlink(missing_ok=True)
+            os.unlink(temporary, dir_fd=directory)
+        except FileNotFoundError:
+            pass
 
 
-def _prepare(path):
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    for parent in path.parents:
-        if parent.name == "state" and parent.parent.name == ".fablify":
-            ignore = parent / ".gitignore"
-            if not ignore.exists():
-                _replace(ignore, b"*\n")
-            break
-    return path
+@contextmanager
+def _prepare(path: Path) -> Iterator[int]:
+    # Walk from the anchor so each lookup refuses symlinks, even if a parent
+    # is swapped while a write is in progress.
+    path = path.absolute()
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    directory = os.open(path.anchor, flags)
+    try:
+        previous = None
+        for part in path.parent.parts[1:]:
+            try:
+                child = os.open(part, flags, dir_fd=directory)
+            except FileNotFoundError:
+                try:
+                    os.mkdir(part, dir_fd=directory)
+                except FileExistsError:
+                    pass
+                child = os.open(part, flags, dir_fd=directory)
+            os.close(directory)
+            directory = child
+            if previous == ".fablify" and part == "state" and _entry(directory, ".gitignore") is None:
+                _replace(directory, ".gitignore", b"*\n")
+            previous = part
+        yield directory
+    finally:
+        os.close(directory)
 
 
-def read_json(path, default=None):
+def _open_append(directory: int, name: str) -> int:
+    _entry(directory, name)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK
+    fd = os.open(name, flags, 0o666, dir_fd=directory)
+    info = os.fstat(fd)
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        os.close(fd)
+        raise PermissionError("State logs and locks must be regular files with one link")
+    return fd
+
+
+def read_json(path: str | os.PathLike, default: Any = None) -> Any:
     """Read a JSON snapshot, returning default when the file is absent."""
     try:
         return json.loads(read_text(path))
@@ -56,25 +102,32 @@ def read_json(path, default=None):
         return default
 
 
-def write_json(path, value):
+def write_json(path: str | os.PathLike, value: Any) -> None:
     """Publish a complete JSON snapshot by replacing the destination."""
+    path = Path(path)
     content = (json.dumps(value) + "\n").encode("utf-8")
-    _replace(_prepare(path), content)
+    with _prepare(path) as directory:
+        _replace(directory, path.name, content)
 
 
-def append_jsonl(path, value):
-    """Append a record, keeping at most one previous log on rotation."""
+def append_jsonl(path: str | os.PathLike, value: Any) -> None:
+    """Append and rotate under a lock, raising BlockingIOError if it is busy."""
+    path = Path(path)
     record = (json.dumps(value) + "\n").encode("utf-8")
     if len(record) > LOG_LIMIT:
         raise ValueError("Log record exceeds the size limit")
-    path = _prepare(path)
-    with path.with_name(path.name + ".lock").open("ab") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        try:
-            size = path.stat().st_size
-        except FileNotFoundError:
-            size = 0
-        if size + len(record) > LOG_LIMIT:
-            os.replace(path, path.with_name(path.name + ".1"))
-        with path.open("ab") as log:
-            log.write(record)
+    with _prepare(path) as directory:
+        lock_fd = _open_append(directory, path.name + ".lock")
+        with os.fdopen(lock_fd, "ab") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            rotated = path.name + ".1"
+            _entry(directory, rotated)
+            log_fd = _open_append(directory, path.name)
+            with os.fdopen(log_fd, "ab") as log:
+                if os.fstat(log.fileno()).st_size + len(record) <= LOG_LIMIT:
+                    log.write(record)
+                    return
+            os.replace(path.name, rotated, src_dir_fd=directory, dst_dir_fd=directory)
+            log_fd = _open_append(directory, path.name)
+            with os.fdopen(log_fd, "ab") as log:
+                log.write(record)

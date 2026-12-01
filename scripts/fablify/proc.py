@@ -1,11 +1,14 @@
 """Run commands with bounded time and output."""
 
+from __future__ import annotations
+
 from dataclasses import dataclass
 import os
 import selectors
 import signal
 import subprocess
 import time
+from typing import Mapping, Sequence
 
 
 OUTPUT_LIMIT = 1024 * 1024
@@ -21,7 +24,12 @@ class Result:
     duration_s: float
 
 
-def run(argv, cwd=None, timeout_s=1, env=None):
+def run(
+    argv: Sequence[str | os.PathLike],
+    cwd: str | os.PathLike | None = None,
+    timeout_s: float = 1,
+    env: Mapping[str, str] | None = None,
+) -> Result:
     """Run argv directly and kill its process group if the deadline expires."""
     start = time.monotonic()
     deadline = start + timeout_s
@@ -63,14 +71,14 @@ def run(argv, cwd=None, timeout_s=1, env=None):
                   timed_out, time.monotonic() - start)
 
 
-def excerpt(text, max_lines=60, max_chars=4000):
+def excerpt(text: str, max_lines: int = 60, max_chars: int = 4000) -> str:
     """Return at most the specified number of trailing lines and characters."""
     if max_lines <= 0 or max_chars <= 0:
         return ""
     return "".join(text[-max_chars:].splitlines(keepends=True)[-max_lines:])
 
 
-def fence(text, label):
+def fence(text: str, label: str) -> str:
     """Mark command output as data and escape embedded fence markers."""
     label = " ".join(label.splitlines()).replace("FABLIFY_OUTPUT", "FABLIFY OUTPUT")
     text = text.replace("<<<FABLIFY_OUTPUT", "<<<FABLIFY\\_OUTPUT")

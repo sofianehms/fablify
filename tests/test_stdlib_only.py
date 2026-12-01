@@ -76,8 +76,11 @@ class StandardLibraryTests(unittest.TestCase):
                         # The suite's own guard exception is a local import.
                         if directory == "tests" and name == "tests.NetworkBlockedError":
                             continue
-                        if name.split(".", 1)[0] not in STDLIB:
+                        module_root = name.split(".", 1)[0]
+                        if module_root not in STDLIB:
                             violations.append(f"{location}: non-stdlib import {name}")
+                        elif module_root not in PYTHON_39_STDLIB:
+                            violations.append(f"{location}: import unavailable on Python 3.9: {name}")
                         if directory == "scripts" and any(
                             name == module or name.startswith(module + ".")
                             for module in NETWORK_MODULES

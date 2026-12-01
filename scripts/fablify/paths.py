@@ -5,16 +5,13 @@ from __future__ import annotations
 from os import PathLike
 from pathlib import Path
 
-from . import proc
+from .gitutil import toplevel
 
 
 def project_root(cwd: str | PathLike) -> Path:
     """Return the Git worktree root, or cwd when Git cannot resolve one."""
     cwd = Path(cwd).resolve()
-    result = proc.run(["git", "rev-parse", "--show-toplevel"], cwd=cwd, timeout_s=0.25)
-    if result.code == 0 and result.output.rstrip("\n"):
-        return Path(result.output.rstrip("\n"))
-    return cwd
+    return toplevel(cwd) or cwd
 
 
 def fablify_dir(root: str | PathLike) -> Path:

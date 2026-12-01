@@ -22,6 +22,7 @@ class Result:
     output: str
     timed_out: bool
     duration_s: float
+    missing: bool = False
 
 
 def run(
@@ -29,6 +30,9 @@ def run(
     cwd: str | os.PathLike | None = None,
     timeout_s: float = 1,
     env: Mapping[str, str] | None = None,
+    *,
+    output_limit: int | None = OUTPUT_LIMIT,
+    decode_errors: str = "replace",
 ) -> Result:
     """Run argv directly and kill its process group if the deadline expires."""
     start = time.monotonic()
@@ -39,7 +43,7 @@ def run(
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True,
         )
     except FileNotFoundError:
-        return Result(127, "", False, time.monotonic() - start)
+        return Result(127, "", False, time.monotonic() - start, missing=True)
 
     output = bytearray()
     timed_out = False
@@ -54,8 +58,8 @@ def run(
                 if not chunk:
                     break
                 output.extend(chunk)
-                if len(output) > OUTPUT_LIMIT:
-                    del output[:-OUTPUT_LIMIT]
+                if output_limit is not None and len(output) > output_limit:
+                    del output[:len(output) - output_limit]
             process.wait(timeout=max(0, deadline - time.monotonic()))
         except subprocess.TimeoutExpired:
             timed_out = True
@@ -67,7 +71,7 @@ def run(
                     pass
                 process.wait()
 
-    return Result(process.returncode, output.decode("utf-8", errors="replace"),
+    return Result(process.returncode, output.decode("utf-8", errors=decode_errors),
                   timed_out, time.monotonic() - start)
 
 

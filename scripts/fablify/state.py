@@ -110,6 +110,16 @@ def write_json(path: str | os.PathLike, value: Any) -> None:
         _replace(directory, path.name, content)
 
 
+@contextmanager
+def locked(path: Path) -> Iterator[None]:
+    """Hold a nonblocking exclusive lock alongside a state file."""
+    with _prepare(path) as directory:
+        lock_fd = _open_append(directory, path.name + ".lock")
+        with os.fdopen(lock_fd, "ab") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            yield
+
+
 def append_jsonl(path: str | os.PathLike, value: Any) -> None:
     """Append and rotate under a lock, raising BlockingIOError if it is busy."""
     path = Path(path)

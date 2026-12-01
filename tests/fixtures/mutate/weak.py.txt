@@ -1,0 +1,8 @@
+import unittest
+
+from decision import decide
+
+
+class DecisionTests(unittest.TestCase):
+    def test_returns_a_decision(self):
+        self.assertIn(decide(1, 1, []), (True, False))

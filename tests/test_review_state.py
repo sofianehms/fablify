@@ -55,11 +55,27 @@ class ReviewStateTests(unittest.TestCase):
                 self.assertEqual(len(warnings), int(severity != "followup"))
 
     def test_extracts_first_object_from_surrounding_text(self):
-        self.assertEqual(validate(fixture("surrounded") + "{}", []), validate(fixture("valid"), []))
+        result, warnings = validate(fixture("surrounded") + "{}", [])
+        self.assert_finding(result, "changes_requested", "blocking")
+        self.assertEqual(result["findings"][0]["id"], "missing-check")
+        self.assertEqual(warnings, [])
 
     def test_unreadable_output(self):
         with self.assertRaisesRegex(ValueError, "no readable JSON object"):
             validate(fixture("unreadable"), [])
+
+    def test_rejects_reviews_nested_in_containers(self):
+        review = '{"verdict":"changes_requested","findings":[]}'
+        for prefix, suffix in (
+            ('{"review": ', ""),
+            ('{review: ', "}"),
+            ('{"review": ', "}"),
+            ('[null, ', ""),
+            ("[", "]"),
+        ):
+            with self.subTest(prefix=prefix, suffix=suffix):
+                with self.assertRaises(ValueError):
+                    validate(f"Review follows.\n{prefix}{review}{suffix}", [])
 
     def test_rejects_invalid_fields(self):
         for field, value in (("severity", "minor"), ("category", "typo"), ("line", True),
@@ -93,6 +109,7 @@ class ReviewStateTests(unittest.TestCase):
     def test_cli_unreadable_output_and_invalid_scope(self):
         for result in (
             self.run_validator("unreadable", "--out-of-scope", "[]"),
+            self.run_validator("truncated-wrapper", "--out-of-scope", "[]"),
             self.run_validator("valid", "--out-of-scope", "{}"),
         ):
             self.assertEqual(result.returncode, 1)

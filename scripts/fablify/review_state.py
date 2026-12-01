@@ -1,6 +1,7 @@
 """Validate reviewer output and enforce finding severity rules."""
 
 import argparse
+from collections.abc import Iterable
 import json
 from pathlib import Path
 import re
@@ -17,16 +18,21 @@ _CATEGORIES = (*_BLOCKING_CATEGORIES, "criterion", "other")
 _REQUIRED_TEXT = ("id", "file", "summary")
 _OPTIONAL_TEXT = ("criterion", "regression_of")
 _FINDING_FIELDS = {*_REQUIRED_TEXT, *_OPTIONAL_TEXT, "severity", "category", "line", "evidence"}
+_CONTAINER_START = re.compile(r"\{[A-Za-z]+(?:[ \t]+[A-Za-z]+)*\}|(?P<start>\{|\[)")
 
 
 def _first_object(output_text):
-    decoder = json.JSONDecoder()
-    for match in re.finditer(r"\{", output_text):
-        try:
-            result, _ = decoder.raw_decode(output_text, match.start())
-        except json.JSONDecodeError:
+    for match in _CONTAINER_START.finditer(output_text):
+        if match["start"] is None:
             continue
-        return result
+        # A failed outer decode must never expose nested values as reviews.
+        try:
+            result, _ = json.JSONDecoder().raw_decode(output_text, match.start())
+        except json.JSONDecodeError as error:
+            raise ValueError("Review output contains no readable JSON object") from error
+        if isinstance(result, dict):
+            return result
+        break
     raise ValueError("Review output contains no readable JSON object")
 
 
@@ -51,7 +57,7 @@ def _check_finding(finding, index):
         raise ValueError(f"{label} evidence must be a string")
 
 
-def validate(output_text, out_of_scope_files) -> tuple[dict, list[str]]:
+def validate(output_text: str, out_of_scope_files: Iterable[str]) -> tuple[dict, list[str]]:
     """Return normalized review output and severity warnings, or raise ValueError."""
     result = _first_object(output_text)
     if (result.keys() != {"verdict", "findings"}

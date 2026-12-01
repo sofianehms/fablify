@@ -111,12 +111,13 @@ def write_json(path: str | os.PathLike, value: Any) -> None:
 
 
 @contextmanager
-def locked(path: Path) -> Iterator[None]:
-    """Hold a nonblocking exclusive lock alongside a state file."""
+def locked(path: Path, *, blocking: bool = False) -> Iterator[None]:
+    """Hold an exclusive lock alongside a state file."""
     with _prepare(path) as directory:
         lock_fd = _open_append(directory, path.name + ".lock")
         with os.fdopen(lock_fd, "ab") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            flags = fcntl.LOCK_EX if blocking else fcntl.LOCK_EX | fcntl.LOCK_NB
+            fcntl.flock(lock, flags)
             yield
 
 

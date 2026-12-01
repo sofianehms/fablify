@@ -11,8 +11,8 @@ from .hookrun import ROOT
 
 
 class ToyRepo:
-    def __init__(self, testcase):
-        directory = tempfile.TemporaryDirectory(dir=ROOT)
+    def __init__(self, testcase, *, parent=ROOT):
+        directory = tempfile.TemporaryDirectory(dir=parent)
         testcase.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
         self.git("init", "--quiet", "--template=")

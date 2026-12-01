@@ -1,0 +1,41 @@
+"""Find changes outside the active plan's allowed paths."""
+
+import json
+from pathlib import Path
+import re
+
+from . import gitutil, globs, plan
+from .config import load_config
+from .paths import project_root
+
+
+def out_of_scope(root, cfg) -> list[str]:
+    """Return changed paths outside the active plan and configured allowances."""
+    settings = cfg["scope"]
+    if not settings["from_plan"]:
+        return []
+    try:
+        current = plan.active_plan(root)
+    except FileNotFoundError:
+        return []
+    if current is None:
+        return []
+
+    active, parsed = current
+    base = active.get("base_head")
+    if not isinstance(base, str) or not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", base):
+        raise ValueError("Invalid active plan base commit")
+    allowed = (*parsed.allowed_files, *settings["extra_allow"], ".fablify/**")
+    return [
+        path for path in gitutil.changed_files(root, base)
+        if not any(globs.match(path, pattern) for pattern in allowed)
+    ]
+
+
+def main(argv):
+    """Print scope findings as JSON."""
+    if argv != ["check"]:
+        raise ValueError("Usage: fablify-run scope check")
+    root = project_root(Path.cwd())
+    cfg, _ = load_config(root)
+    print(json.dumps({"out_of_scope": out_of_scope(root, cfg)}))

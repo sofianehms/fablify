@@ -5,11 +5,15 @@ from pathlib import Path
 
 from .config import load_config
 from .frontmatter import parse_frontmatter
-from .hookio import run_hook
+from .hookio import log_error, run_hook
 from .paths import project_root
+from .plan import active_summary
 
 
 CORE_PATH = Path(__file__).resolve().parents[2] / "skills/discipline/SKILL.md"
+
+_ANCHOR_HEADING = "Active plan\n"
+_ANCHOR_LIMIT = 1200
 
 
 def handle(event):
@@ -18,8 +22,15 @@ def handle(event):
     _, warnings = load_config(root)
     _, core = parse_frontmatter(CORE_PATH.read_text(encoding="utf-8"))
 
-    # Append lessons and the plan anchor here when those features are available.
     context_sections = [core]
+    if event.get("source") in ("compact", "resume"):
+        try:
+            summary = active_summary(root, _ANCHOR_LIMIT - len(_ANCHOR_HEADING))
+        except (OSError, ValueError, RuntimeError) as error:
+            log_error("session_start", error, root)
+        else:
+            if summary is not None:
+                context_sections.append(_ANCHOR_HEADING + summary)
     response = {
         "hookSpecificOutput": {
             "hookEventName": "SessionStart",

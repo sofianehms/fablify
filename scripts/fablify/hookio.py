@@ -16,11 +16,8 @@ EVENT_LIMIT = 10 * 1024 * 1024
 PLUGIN_DIR = Path(__file__).parent.parent.resolve()
 
 
-def fail_open(name: str, error: Exception, event: Mapping[str, Any]) -> int:
-    """Report a failure without including event content or exception messages."""
-    if os.environ.get("FABLIFY_DEBUG") == "1":
-        raise error
-
+def log_error(name: str, error: Exception, root: Path) -> None:
+    """Record a failure without including event content or exception messages."""
     try:
         location = {}
         frame = error.__traceback__
@@ -29,7 +26,6 @@ def fail_open(name: str, error: Exception, event: Mapping[str, Any]) -> int:
             if filename.is_absolute() and filename.is_relative_to(PLUGIN_DIR):
                 location = {"file": str(filename.relative_to(PLUGIN_DIR)), "line": frame.tb_lineno}
             frame = frame.tb_next
-        root = paths.project_root(event.get("cwd") or os.getcwd())
         state.append_jsonl(state.state_dir(root) / "errors.log", {
             "date": datetime.now(timezone.utc).isoformat(),
             "hook": name,
@@ -38,6 +34,17 @@ def fail_open(name: str, error: Exception, event: Mapping[str, Any]) -> int:
         })
     except Exception:
         # Logging failures must not suppress the hook response.
+        pass
+
+
+def fail_open(name: str, error: Exception, event: Mapping[str, Any]) -> int:
+    """Log the failure and return a nonblocking hook response."""
+    if os.environ.get("FABLIFY_DEBUG") == "1":
+        raise error
+
+    try:
+        log_error(name, error, paths.project_root(event.get("cwd") or os.getcwd()))
+    except Exception:
         pass
     print(json.dumps({"systemMessage": "Fablify: hook failed."}))
     return 0

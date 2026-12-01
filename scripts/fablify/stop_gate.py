@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 from pathlib import Path
 import shlex
 import time
 
-from . import can_fail, gitutil, proc, state, transcript
+from . import can_fail, gitutil, proc, scope, state, transcript
 from .config import load_config
-from .hookio import run_hook
+from .hookio import log_error, run_hook
 
 
 def _warning(message):
@@ -137,12 +139,7 @@ def _require_proof(root, cwd, event):
     }
 
 
-def handle(event):
-    """Return the Stop hook decision for the available test evidence."""
-    started = time.monotonic()
-    cwd = Path(event.get("cwd") or os.getcwd()).resolve()
-    root = gitutil.toplevel(cwd)
-    config, _ = load_config(root or cwd)
+def _verification_response(root, cwd, config, event, started):
     command = config["test_cmd"]
     settings = config["stop_gate"]
     if not settings["enabled"]:
@@ -155,6 +152,48 @@ def handle(event):
     path = state.state_dir(root) / "gate.json"
     with state.locked(path):
         return _verify(root, path, config, event.get("stop_hook_active", False), started)
+
+
+def _scope_warning(root, config):
+    files = scope.out_of_scope(root, config)
+    if not files:
+        return None
+
+    fingerprint = hashlib.sha256(json.dumps(files).encode("ascii")).hexdigest()
+    path = state.state_dir(root) / "gate.json"
+    with state.locked(path):
+        gate = state.read_json(path, {})
+        seen = gate.setdefault("scope_seen", [])
+        if fingerprint in seen:
+            return None
+        seen.append(fingerprint)
+        state.write_json(path, gate)
+
+    message = "Out of scope: " + ", ".join(files[:10])
+    if len(files) > 10:
+        message += f" (+{len(files) - 10} more)"
+    return message
+
+
+def handle(event):
+    """Return the Stop hook decision and any new scope warning."""
+    started = time.monotonic()
+    cwd = Path(event.get("cwd") or os.getcwd()).resolve()
+    root = gitutil.toplevel(cwd)
+    config, _ = load_config(root or cwd)
+    response = _verification_response(root, cwd, config, event, started)
+    if root is None or (response and response.get("decision") == "block"):
+        return response
+
+    try:
+        warning = _scope_warning(root, config)
+    except (OSError, ValueError, RuntimeError) as error:
+        log_error("stop_gate", error, root)
+    else:
+        if warning:
+            previous = (response or {}).get("systemMessage")
+            return _warning(f"{previous}\n{warning}" if previous else warning)
+    return response
 
 
 def main(argv):

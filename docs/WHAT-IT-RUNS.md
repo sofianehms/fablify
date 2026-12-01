@@ -10,13 +10,21 @@ every occurrence of the event. Any hook can record failures in
 
 | Event | Matcher | Command | Timeout | Reads | Writes | Runs | Can block? |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `SessionStart` | `startup\|resume\|clear\|compact` | `"${CLAUDE_PLUGIN_ROOT}/scripts/fablify-run" session_start` | 10 | Project `.fablify/config.json`, profile option, and the bundled discipline skill | Error log on failure | Git to locate the project root | No |
+| `SessionStart` | `startup\|resume\|clear\|compact` | `"${CLAUDE_PLUGIN_ROOT}/scripts/fablify-run" session_start` | 10 | Project `.fablify/config.json`, profile option, the bundled discipline skill, and active plan state and Markdown on resume or compaction | Error log on failure | Git to locate the project root | No |
+
+On resume or compaction, the hook appends an active plan summary of up to
+1,200 characters including its heading. This summary is outside the permanent
+context budget. Missing plan files and invalid plans are logged.
 
 ## Stop gate
 
 | Event | Matcher | Command | Timeout | Reads | Writes | Runs | Can block? |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `Stop` | — | `"${CLAUDE_PLUGIN_ROOT}/scripts/fablify-run" stop_gate` | 600 | Project configuration, gate state, Git metadata and changed files, or the supplied transcript when no test command is configured | `.fablify/state/gate.json` and its lock, per-session no-Git notice and lock, and disposable replay worktrees when needed | Git, the configured test command, and targeted test replay commands when applicable | Yes, for a failed test command, a replay finding configured to block, or a success claim without test evidence in transcript mode |
+| `Stop` | — | `"${CLAUDE_PLUGIN_ROOT}/scripts/fablify-run" stop_gate` | 600 | Project configuration, gate state, Git metadata, changed files, active plan state and allowed paths, and the supplied transcript when no test command is configured | `.fablify/state/gate.json` and its lock, per-session no-Git notice and lock, and disposable replay worktrees when needed | Git, the configured test command, and targeted test replay commands when applicable | Yes, for a failed test command, a replay finding configured to block, or a success claim without test evidence in transcript mode |
+
+On nonblocking turns, the hook warns about up to ten changed files outside
+the active plan and configured allowances. It records each warned file set in
+`.fablify/state/gate.json` and reports any additional file count.
 
 Without a Git repository, the gate runs no test or replay command. When no
 test command is configured, it can still check the supplied transcript for

@@ -183,9 +183,12 @@ def _dispatch(args):
                     return {"status": "checked", "id": args.step}
             raise ValueError(f"Unknown step {args.step}")
 
-    _, _, plan = _active_plan(root, active_path)
     if args.command == "summary":
-        return {"summary": _summary(plan, args.max_chars)}
+        summary = active_summary(root, args.max_chars)
+        if summary is None:
+            raise ValueError("No active plan")
+        return {"summary": summary}
+    _, _, plan = _active_plan(root, active_path)
     current = _current(plan)
     if current is None:
         return {"status": "done"}
@@ -195,14 +198,43 @@ def _dispatch(args):
 
 
 def _active_plan(root, active_path):
-    active = state.read_json(active_path)
+    active = _active_state(active_path)
     if active is None:
         raise ValueError("No active plan")
+    return _load_plan(root, active)
+
+
+def _active_state(path):
+    missing = object()
+    active = state.read_json(path, missing)
+    if active is missing:
+        return None
     if not isinstance(active, dict):
         raise ValueError("Invalid active plan state")
+    return active
+
+
+def _load_plan(root, active):
     path = _plan_path(root, active.get("slug"))
     text = read_text(path, newline="")
     return path, text, parse(text)
+
+
+def active_plan(root):
+    """Return the active metadata and parsed plan, or None without a marker."""
+    active = _active_state(state.state_dir(root) / "active-plan.json")
+    if active is None:
+        return None
+    _, _, plan = _load_plan(root, active)
+    return active, plan
+
+
+def active_summary(root, max_chars):
+    """Summarize the active plan within the given character budget."""
+    current = active_plan(root)
+    if current is None:
+        return None
+    return _summary(current[1], max_chars)
 
 
 def _nonnegative(value):

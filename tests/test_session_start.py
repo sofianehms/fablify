@@ -79,6 +79,67 @@ class SessionStartTests(unittest.TestCase):
                         },
                     })
 
+    def _plan(self, directory, text):
+        project = Path(directory)
+        state = project / ".fablify/state"
+        state.mkdir(parents=True)
+        (state / "active-plan.json").write_text(json.dumps({
+            "slug": "example",
+            "base_head": "a" * 40,
+        }), encoding="utf-8")
+        path = project / ".fablify/plans/example.md"
+        path.parent.mkdir()
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def _start(self, directory, source):
+        result = run_launcher(
+            "session_start",
+            {**self.event, "cwd": directory, "source": source},
+            env={"GIT_CEILING_DIRECTORIES": str(ROOT)},
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
+
+    def test_anchor_on_compact_and_resume_only(self):
+        template = (ROOT / "tests/fixtures/plans/valid.md").read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory(dir=ROOT) as directory:
+            self._plan(directory, template.replace("- [ ] S1:", "- [x] S1:"))
+            for source in ("compact", "resume"):
+                with self.subTest(source=source):
+                    anchor = self._start(directory, source).removeprefix(self.core + "\n\n")
+                    self.assertTrue(anchor.startswith("Active plan\n"))
+                    self.assertIn("Make the example predictable.", anchor)
+                    self.assertIn("Current step: S2: Add a check.", anchor)
+            for source in ("startup", "clear"):
+                with self.subTest(source=source):
+                    self.assertEqual(self._start(directory, source), self.core)
+
+    def test_fifty_step_anchor_fits_budget(self):
+        template = (ROOT / "tests/fixtures/plans/valid.md").read_text(encoding="utf-8")
+        steps = "".join(
+            f"- [ ] S{index}: {'long step ' * 150}(verify: true)\n"
+            for index in range(1, 51)
+        )
+        with tempfile.TemporaryDirectory(dir=ROOT) as directory:
+            self._plan(directory, template.split("## Steps")[0] + "## Steps\n" + steps)
+            anchor = self._start(directory, "compact").removeprefix(self.core + "\n\n")
+            self.assertTrue(anchor.startswith("Active plan\n"))
+            self.assertIn("Current step: S1:", anchor)
+            self.assertLessEqual(len(anchor), 1200)
+
+    def test_deleted_or_invalid_plan_logs_error_and_preserves_core(self):
+        for text, error in ((None, "FileNotFoundError"), ("Invalid\n", "ValueError")):
+            with self.subTest(error=error), tempfile.TemporaryDirectory(dir=ROOT) as directory:
+                path = self._plan(directory, text or "")
+                if text is None:
+                    path.unlink()
+                self.assertEqual(self._start(directory, "compact"), self.core)
+                log = Path(directory) / ".fablify/state/errors.log"
+                record = json.loads(log.read_text(encoding="utf-8"))
+                self.assertEqual(record["hook"], "session_start")
+                self.assertEqual(record["type"], error)
+
     def test_core_size(self):
         self.assertTrue(self.core.strip())
         self.assertLessEqual(len(self.core.splitlines()), 60)

@@ -13,6 +13,9 @@ from tests.helpers.hookrun import ROOT, run_launcher
 from tests.helpers.toyrepo import ToyRepo
 
 
+TRANSCRIPTS = ROOT / "tests" / "fixtures" / "transcripts"
+
+
 TOY_TEST = """\
 import pathlib
 import unittest
@@ -146,6 +149,41 @@ class StopGateTests(unittest.TestCase):
                     fingerprint.assert_not_called()
                 self.assertIsNone(self.stop())
                 self.assertEqual(self.runs(), 0)
+
+    def test_unproven_claim_blocks_once_without_test_command(self):
+        self.repo.configure()
+        path = str(TRANSCRIPTS / "claim_without_proof.jsonl")
+        response = self.stop(transcript_path=path)
+        self.assertEqual(response["decision"], "block")
+        self.assertIn("show the output as proof", response["reason"])
+        self.assertIn("state that no tests exist", response["reason"])
+        self.assertIsNone(self.stop(active=True, transcript_path=path))
+        gate = json.loads((self.repo.root / ".fablify/state/gate.json").read_text())
+        self.assertEqual(gate["consecutive_blocks"], 1)
+
+        self.assertIsNone(self.stop(transcript_path=path, last_assistant_message="I edited the file."))
+        path = str(TRANSCRIPTS / "no_claim.jsonl")
+        self.assertEqual(self.stop(
+            transcript_path=path, last_assistant_message="All tests pass.",
+        )["decision"], "block")
+        self.assertEqual(self.runs(), 0)
+
+    def test_proof_unavailable_transcripts_and_configured_command(self):
+        self.repo.configure()
+        self.assertIsNone(self.stop(transcript_path=str(TRANSCRIPTS / "claim_with_proof.jsonl")))
+        for contents in (None, b"", b'{"type":\n\xff\n'):
+            with self.subTest(contents=contents):
+                path = self.repo.root / "transcript.jsonl"
+                if contents is not None:
+                    path.write_bytes(contents)
+                self.assertIsNone(self.stop(
+                    transcript_path=str(path), last_assistant_message="All tests pass.",
+                ))
+        self.assertEqual(self.runs(), 0)
+
+        self.repo.configure("python -m unittest")
+        self.assertIsNone(self.stop(transcript_path=str(TRANSCRIPTS / "claim_without_proof.jsonl")))
+        self.assertEqual(self.runs(), 1)
 
     def test_no_git_warns_once_per_session(self):
         sandbox = tempfile.TemporaryDirectory(dir=ROOT)

@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 import shlex
 
-from . import gitutil, proc, state
+from . import gitutil, proc, state, transcript
 from .config import load_config
 from .hookio import run_hook
 
@@ -56,15 +56,43 @@ def _verify(root, path, command, settings, active):
     return None
 
 
+def _require_proof(root, cwd, event):
+    transcript_path = event.get("transcript_path")
+    if event.get("stop_hook_active") or not isinstance(transcript_path, str) or not transcript_path:
+        return None
+
+    entries = transcript.read_entries(cwd / transcript_path)
+    if not entries:
+        return None
+    message = event.get("last_assistant_message")
+    if not isinstance(message, str) or not message.strip():
+        message = next((entry["text"] for entry in reversed(entries) if entry["type"] == "text"), "")
+    if not transcript.claims_success(message) or transcript.has_test_evidence(entries):
+        return None
+
+    path = state.state_dir(root) / "gate.json"
+    with state.locked(path):
+        gate = state.read_json(path, {})
+        # A fresh Stop starts a new attempt sequence.
+        gate["consecutive_blocks"] = 1
+        state.write_json(path, gate)
+    return {
+        "decision": "block",
+        "reason": "Run the tests and show the output as proof, or state that no tests exist.",
+    }
+
+
 def handle(event):
-    """Run the configured check and return the Stop hook decision."""
+    """Return the Stop hook decision for the available test evidence."""
     cwd = Path(event.get("cwd") or os.getcwd()).resolve()
     root = gitutil.toplevel(cwd)
     config, _ = load_config(root or cwd)
     command = config["test_cmd"]
     settings = config["stop_gate"]
-    if not settings["enabled"] or not command:
+    if not settings["enabled"]:
         return None
+    if not command:
+        return _require_proof(root or cwd, cwd, event)
     if root is None:
         return _no_repository(cwd, event.get("session_id"))
 

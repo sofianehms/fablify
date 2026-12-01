@@ -1,5 +1,8 @@
 import json
+import os
 from pathlib import Path
+import shlex
+import sys
 import tempfile
 import time
 import unittest
@@ -35,6 +38,12 @@ class StopGateTests(unittest.TestCase):
         self.repo.write("test_project.py", TOY_TEST)
         self.repo.write("mode.txt", "green")
         self.revision = self.repo.commit()
+        # Keep the configured command portable when only python3 is on PATH.
+        python = self.repo.write(
+            ".fablify/bin/python", f'#!/bin/sh\nexec {shlex.quote(sys.executable)} "$@"\n',
+        )
+        python.chmod(0o755)
+        self.path = os.pathsep.join((str(python.parent), os.environ.get("PATH", os.defpath)))
         self.repo.configure("python -m unittest")
         self.event = {
             "cwd": str(self.repo.root),
@@ -44,7 +53,10 @@ class StopGateTests(unittest.TestCase):
         }
 
     def stop(self, active=False, **event):
-        result = run_launcher("stop_gate", {**self.event, "stop_hook_active": active, **event})
+        result = run_launcher(
+            "stop_gate", {**self.event, "stop_hook_active": active, **event},
+            env={"PATH": self.path},
+        )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stderr, "")
         return json.loads(result.stdout) if result.stdout else None

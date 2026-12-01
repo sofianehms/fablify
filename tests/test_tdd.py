@@ -14,7 +14,7 @@ class TddTests(unittest.TestCase):
         self.record = self.repo.root / ".fablify/state/tdd.json"
         self.repo.write("tests/__init__.py", "")
         self.repo.write("src/__init__.py", "")
-        self.repo.write("src/calc.py", "def add(a, b):\n    return a - b\n")
+        self.repo.write("src/calc.py", "def add(a, b):\n    return abs(a - b)\n")
         self.repo.write("tests/test_calc.py", """\
 import unittest
 from src.calc import add
@@ -62,6 +62,7 @@ class CalcTests(unittest.TestCase):
         })
 
     def fix_calc(self):
+        # A different source size invalidates bytecode even within the same second.
         self.repo.write("src/calc.py", "def add(a, b):\n    return a + b\n")
 
     def test_red_records_targeted_failure_and_allows_edit_in_another_process(self):

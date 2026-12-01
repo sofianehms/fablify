@@ -1,6 +1,7 @@
 import ast
 from pathlib import Path
 import sys
+import tokenize
 import unittest
 
 
@@ -67,7 +68,8 @@ class StandardLibraryTests(unittest.TestCase):
         violations = []
         for directory in ("scripts", "tests"):
             for path in sorted((ROOT / directory).rglob("*.py")):
-                tree = ast.parse(path.read_bytes(), filename=str(path))
+                with tokenize.open(path) as source:
+                    tree = ast.parse(source.read(), filename=str(path))
                 for node in ast.walk(tree):
                     for name in imported_names(node):
                         location = f"{path.relative_to(ROOT)}:{node.lineno}"

@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         # Ubuntu is pinned to 24.04: ubuntu-latest has no Python 3.9 build for setup-python.
-        # macOS runs on Intel: ARM runners have long queues and no Python 3.9 build.
+        # macOS runs on Intel because ARM runners have long queues.
         os: [ubuntu-24.04, macos-15-intel]
         python-version: ['3.9', '3.13']
     steps:

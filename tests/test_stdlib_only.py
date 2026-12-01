@@ -48,6 +48,7 @@ PYTHON_39_STDLIB = frozenset("""
     zipimport zlib zoneinfo
 """.split())
 STDLIB = getattr(sys, "stdlib_module_names", PYTHON_39_STDLIB)
+FIRST_PARTY = {"fablify", "scripts", "tests"}
 NETWORK_MODULES = {"socket", "ssl", "http.client", "urllib.request", "ftplib", "smtplib"}
 
 
@@ -55,12 +56,26 @@ def imported_names(node):
     if isinstance(node, ast.Import):
         for alias in node.names:
             yield alias.name
-    elif isinstance(node, ast.ImportFrom):
-        if node.level:
-            yield "." * node.level + (node.module or "")
-        else:
-            for alias in node.names:
-                yield f"{node.module}.{alias.name}"
+    elif isinstance(node, ast.ImportFrom) and not node.level:
+        for alias in node.names:
+            yield f"{node.module}.{alias.name}"
+
+
+def import_violations(tree, path):
+    for node in ast.walk(tree):
+        for name in imported_names(node):
+            location = f"{path}:{node.lineno}"
+            module_root = name.split(".", 1)[0]
+            if module_root not in FIRST_PARTY:
+                if module_root not in STDLIB:
+                    yield f"{location}: non-stdlib import {name}"
+                elif module_root not in PYTHON_39_STDLIB:
+                    yield f"{location}: import unavailable on Python 3.9: {name}"
+            if path.parts[0] == "scripts" and any(
+                name == module or name.startswith(module + ".")
+                for module in NETWORK_MODULES
+            ):
+                yield f"{location}: network import {name}"
 
 
 class StandardLibraryTests(unittest.TestCase):
@@ -70,20 +85,38 @@ class StandardLibraryTests(unittest.TestCase):
             for path in sorted((ROOT / directory).rglob("*.py")):
                 with tokenize.open(path) as source:
                     tree = ast.parse(source.read(), filename=str(path))
-                for node in ast.walk(tree):
-                    for name in imported_names(node):
-                        location = f"{path.relative_to(ROOT)}:{node.lineno}"
-                        # The suite's own guard exception is a local import.
-                        if directory == "tests" and name == "tests.NetworkBlockedError":
-                            continue
-                        module_root = name.split(".", 1)[0]
-                        if module_root not in STDLIB:
-                            violations.append(f"{location}: non-stdlib import {name}")
-                        elif module_root not in PYTHON_39_STDLIB:
-                            violations.append(f"{location}: import unavailable on Python 3.9: {name}")
-                        if directory == "scripts" and any(
-                            name == module or name.startswith(module + ".")
-                            for module in NETWORK_MODULES
-                        ):
-                            violations.append(f"{location}: network import {name}")
+                violations.extend(import_violations(tree, path.relative_to(ROOT)))
         self.assertEqual(violations, [], "\n".join(violations))
+
+    def test_first_party_imports(self):
+        tree = ast.parse(
+            "import fablify.state as state\n"
+            "import tests.helpers.hookrun\n"
+            "from fablify import state\n"
+            "from scripts.fablify import state\n"
+            "from tests.helpers import hookrun\n"
+            "from . import state\n"
+            "from ..helpers import hookrun\n"
+        )
+        for path in (Path("scripts/fablify/example.py"), Path("tests/test_example.py")):
+            with self.subTest(path=path):
+                self.assertEqual(list(import_violations(tree, path)), [])
+
+    def test_third_party_imports(self):
+        tree = ast.parse("import requests as client\nfrom requests import Session\n")
+        for path in (Path("scripts/fablify/example.py"), Path("tests/test_example.py")):
+            with self.subTest(path=path):
+                self.assertEqual(list(import_violations(tree, path)), [
+                    f"{path}:1: non-stdlib import requests",
+                    f"{path}:2: non-stdlib import requests.Session",
+                ])
+
+    def test_network_imports_in_scripts(self):
+        tree = ast.parse("import socket\nfrom http import client\nfrom urllib.request import urlopen\n")
+        path = Path("scripts/fablify/example.py")
+        self.assertEqual(list(import_violations(tree, path)), [
+            f"{path}:1: network import socket",
+            f"{path}:2: network import http.client",
+            f"{path}:3: network import urllib.request.urlopen",
+        ])
+        self.assertEqual(list(import_violations(tree, Path("tests/test_example.py"))), [])

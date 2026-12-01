@@ -3,7 +3,7 @@ from pathlib import Path
 import socket
 import unittest
 
-from tests import NetworkBlockedError
+from tests import NetworkBlockedError, block_connection
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -44,6 +44,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(read_json("hooks/hooks.json"), {"hooks": {}})
 
     def test_create_connection_is_blocked(self):
+        self.assertIs(socket.create_connection, block_connection)
         with self.assertRaises(NetworkBlockedError):
             socket.create_connection(("example.com", 80))
 

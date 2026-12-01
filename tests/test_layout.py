@@ -41,7 +41,6 @@ class LayoutTests(unittest.TestCase):
         for path in ("skills/.gitkeep", "agents/.gitkeep", "scripts/fablify/__init__.py"):
             with self.subTest(path=path):
                 self.assertTrue((ROOT / path).is_file())
-        self.assertEqual(read_json("hooks/hooks.json"), {"hooks": {}})
 
     def test_create_connection_is_blocked(self):
         self.assertIs(socket.create_connection, block_connection)

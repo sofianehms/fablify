@@ -1,6 +1,9 @@
 {
   "name": "fablify",
-  "owner": {"name": "sofianehms"},
+  "owner": {
+    "name": "sofianehms"
+  },
+  "description": "Fablify provides skills, hooks, and verification workflows for Claude Code projects.",
   "plugins": [
     {
       "name": "fablify",

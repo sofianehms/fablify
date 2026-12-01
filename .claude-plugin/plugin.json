@@ -5,5 +5,14 @@
   "author": {"name": "sofianehms"},
   "license": "MIT",
   "repository": "https://github.com/sofianehms/fablify",
-  "engines": {"claude-code": ">=2.1.323"}
+  "engines": {"claude-code": ">=2.1.323"},
+  "userConfig": {
+    "profile": {
+      "type": "string",
+      "title": "Cost profile",
+      "description": "Choose the default verification profile.",
+      "options": ["lean", "balanced", "max"],
+      "default": "balanced"
+    }
+  }
 }

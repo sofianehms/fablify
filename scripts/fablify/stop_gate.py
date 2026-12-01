@@ -1,5 +1,7 @@
 """Verify changed worktrees before allowing a turn to end."""
 
+from __future__ import annotations
+
 import os
 from pathlib import Path
 import shlex
@@ -24,7 +26,8 @@ def _no_repository(cwd, session_id):
     return _warning("Stop gate needs a git repository")
 
 
-def _check_can_fail(root, config, gate, revision, fingerprint, deadline):
+def _check_can_fail(root, config, gate, revision, fingerprint, deadline) -> dict[str, str] | None:
+    """Update replay state in gate and return an optional Stop response."""
     dirty = gitutil.is_dirty(root)
     base = revision if dirty else gate.get("last_green_head")
     if not base or (not dirty and base == revision):

@@ -38,7 +38,7 @@ class ProjectTests(unittest.TestCase):
 class StopGateTests(unittest.TestCase):
     def setUp(self):
         self.repo = ToyRepo(self)
-        self.repo.write(".gitignore", "__pycache__/\n.fablify/\n")
+        self.repo.write(".gitignore", "__pycache__/\n.fablify/*\n!.fablify/config.json\n")
         self.repo.write("test_project.py", TOY_TEST)
         self.repo.write("mode.txt", "green")
         self.revision = self.repo.commit()
@@ -136,11 +136,15 @@ class FeatureTests(unittest.TestCase):
     def test_committed_change_replays_against_last_green_head(self):
         self.set_up_replay()
         self.assertIsNone(self.stop())
+        (self.repo.root / ".fablify/config.json").unlink()
         self.write_suspicious_change()
         self.repo.commit()
         self.repo.write("notes.txt", "Follow-up notes.\n")
         committed = self.repo.commit()
         self.assertEqual(self.repo.git("status", "--porcelain"), "")
+        self.set_up_replay()
+        self.assertEqual(self.repo.git("status", "--porcelain", "--untracked-files=all"),
+                         "?? .fablify/config.json")
 
         response = self.stop()
         self.assertEqual(response["decision"], "block")

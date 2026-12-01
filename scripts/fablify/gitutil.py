@@ -42,8 +42,8 @@ def worktree_remove(root, path):
 
 
 def is_dirty(root):
-    """Return whether Git reports staged, unstaged, or untracked changes."""
-    return bool(_output(root, "status", "--porcelain=v1", "--untracked-files=normal"))
+    """Return whether Git reports changes within the changed-file path scope."""
+    return bool(_output(root, "status", "--porcelain=v1", "--untracked-files=normal", *_PATHS))
 
 
 def toplevel(cwd):

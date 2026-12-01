@@ -1,16 +1,16 @@
 import json
 from pathlib import Path
+import shutil
 import tempfile
 import unittest
 
-from scripts.fablify.frontmatter import parse_frontmatter
 from scripts.fablify.session_start import CORE_PATH
 from tests.helpers.hookrun import ROOT, run_in_process, run_launcher
 
 
 class SessionStartTests(unittest.TestCase):
     def setUp(self):
-        self.core = parse_frontmatter(CORE_PATH.read_text(encoding="utf-8"))[1]
+        self.core = CORE_PATH.read_text(encoding="utf-8").split("---\n", 2)[2]
         self.event = json.loads(
             (ROOT / "tests/fixtures/hooks/session_start_startup.json").read_text(encoding="utf-8")
         )
@@ -51,6 +51,33 @@ class SessionStartTests(unittest.TestCase):
         output = json.loads(result.stdout)
         self.assertIn("Unable to read .fablify/config.json", output["systemMessage"])
         self.assertEqual(output["hookSpecificOutput"]["additionalContext"], self.core)
+
+    def test_installed_launcher_injects_core(self):
+        with tempfile.TemporaryDirectory(dir=ROOT) as directory:
+            sandbox = Path(directory)
+            plugin = sandbox / ".claude/plugins/cache/fablify/fablify/0.1.0"
+            shutil.copytree(ROOT / "scripts", plugin / "scripts")
+            bundled_core = plugin / CORE_PATH.relative_to(ROOT)
+            bundled_core.parent.mkdir(parents=True)
+            shutil.copy2(CORE_PATH, bundled_core)
+            project = sandbox / "project"
+            project.mkdir()
+            for source in ("startup", "resume", "clear", "compact"):
+                with self.subTest(source=source):
+                    result = run_launcher(
+                        "session_start",
+                        {**self.event, "cwd": str(project), "source": source},
+                        root=plugin,
+                        cwd=project,
+                        env={"GIT_CEILING_DIRECTORIES": str(sandbox)},
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(json.loads(result.stdout), {
+                        "hookSpecificOutput": {
+                            "hookEventName": "SessionStart",
+                            "additionalContext": self.core,
+                        },
+                    })
 
     def test_core_size(self):
         self.assertTrue(self.core.strip())

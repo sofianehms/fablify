@@ -1,5 +1,7 @@
 """Find test claims and test invocations in recent transcript records."""
 
+from __future__ import annotations
+
 from collections.abc import Sequence
 import json
 import os

@@ -22,9 +22,20 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - run: python -m unittest discover -s tests -t . -v
+      - name: Test without network access
+        if: runner.os == 'Linux'
+        run: |
+          if unshare -rn true; then
+            unshare -rn python -m unittest discover -s tests -t . -v
+          else
+            echo "Skipping network namespace tests because unprivileged namespaces are unavailable. The launcher network guard remains active."
+          fi
   validate:
     runs-on: ubuntu-24.04
+    env:
+      FABLIFY_CLI_TESTS: "1"
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - run: npm install -g @anthropic-ai/claude-code@2.1.333
       - run: claude plugin validate --strict .
+      - run: python3 -m unittest tests.test_cli_install -v

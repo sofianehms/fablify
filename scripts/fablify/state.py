@@ -40,13 +40,16 @@ def _entry(directory: int, name: str) -> os.stat_result | None:
     return info
 
 
-def _replace(directory: int, name: str, content: bytes) -> None:
+def _replace(directory: int, name: str, content: bytes, *, preserve_mode: bool = False) -> None:
     temporary = f".{uuid4().hex}.tmp"
     fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=directory)
     try:
         with os.fdopen(fd, "wb") as stream:
             stream.write(content)
-        _entry(directory, name)
+            info = _entry(directory, name)
+            if preserve_mode and info is not None:
+                stream.flush()
+                os.fchmod(stream.fileno(), stat.S_IMODE(info.st_mode))
         os.replace(temporary, name, src_dir_fd=directory, dst_dir_fd=directory)
     finally:
         try:
@@ -104,10 +107,14 @@ def read_json(path: str | os.PathLike, default: Any = None) -> Any:
 
 def write_json(path: str | os.PathLike, value: Any) -> None:
     """Publish a complete JSON snapshot by replacing the destination."""
+    write_text(path, json.dumps(value) + "\n")
+
+
+def write_text(path: str | os.PathLike, text: str, *, preserve_mode: bool = False) -> None:
+    """Publish a UTF-8 snapshot, optionally retaining the destination mode."""
     path = Path(path)
-    content = (json.dumps(value) + "\n").encode("utf-8")
     with _prepare(path) as directory:
-        _replace(directory, path.name, content)
+        _replace(directory, path.name, text.encode("utf-8"), preserve_mode=preserve_mode)
 
 
 @contextmanager

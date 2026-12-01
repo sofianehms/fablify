@@ -1,0 +1,11 @@
+{
+  "name": "fablify",
+  "owner": {"name": "sofianehms"},
+  "plugins": [
+    {
+      "name": "fablify",
+      "source": "./",
+      "description": "Fablify provides skills, hooks, and verification workflows for Claude Code projects."
+    }
+  ]
+}

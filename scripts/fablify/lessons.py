@@ -1,15 +1,18 @@
 """Read project lessons and summarize recorded failures."""
 
+from __future__ import annotations
+
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import date
 import json
+from os import PathLike
 from pathlib import Path
 import re
-import stat
+from typing import TypedDict
 
 from . import journal
-from .paths import fablify_dir, is_sensitive, project_root, read_text
+from .paths import fablify_dir, open_project_text, project_root
 
 
 _ENTRY = re.compile(
@@ -28,7 +31,12 @@ class Lesson:
     status: str
 
 
-def parse(text):
+class FailureCounts(TypedDict):
+    count: int
+    paths: dict[str, int]
+
+
+def parse(text: str) -> list[Lesson]:
     """Return well-formed lessons, skipping malformed sections."""
     lessons = []
     for section in re.split(r"(?m)(?=^#{1,2} )", text):
@@ -44,18 +52,16 @@ def parse(text):
     return lessons
 
 
-def _read(root):
-    path = fablify_dir(root) / "lessons.md"
+def _read(root: str | PathLike) -> list[Lesson]:
     try:
-        if not stat.S_ISREG(path.stat().st_mode):
-            raise OSError("Expected a regular lessons file")
-        return parse(read_text(path))
+        with open_project_text(root, fablify_dir(root) / "lessons.md") as stream:
+            return parse(stream.read())
     except FileNotFoundError:
         return []
 
 
-def active(root, max_chars):
-    """Build the capped context block from the newest active entries."""
+def active(root: str | PathLike, max_chars: int) -> str:
+    """Build the capped block from a contiguous newest-first prefix."""
     entries = sorted(
         (lesson for lesson in _read(root) if lesson.status == "active"),
         key=lambda lesson: lesson.date, reverse=True,
@@ -70,15 +76,13 @@ def active(root, max_chars):
     return "\n\n".join(sections) if len(sections) > 1 else ""
 
 
-def failures(root, since):
+def failures(root: str | PathLike, since: date) -> dict[str, FailureCounts]:
     """Count events by kind and identifiers within each kind since a UTC date."""
     path = journal.journal_path(root)
     totals = Counter()
     paths = defaultdict(Counter)
     try:
-        if is_sensitive(path) or not stat.S_ISREG(path.stat().st_mode):
-            raise OSError("Expected a regular journal file")
-        with path.open(encoding="utf-8", errors="replace") as stream:
+        with open_project_text(root, path, errors="replace") as stream:
             for line in stream:
                 try:
                     entry = json.loads(line)
@@ -99,7 +103,7 @@ def failures(root, since):
     }
 
 
-def main(argv):
+def main(argv: list[str]) -> None:
     """List project lessons or print failure counts as JSON."""
     root = project_root(Path.cwd())
     if argv == ["list"]:

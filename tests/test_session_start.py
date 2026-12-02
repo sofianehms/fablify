@@ -122,6 +122,22 @@ class SessionStartTests(unittest.TestCase):
                         self.core + "\n\nProject lessons\n\n" + examples,
                     )
 
+    def test_cross_project_lesson_symlinks_preserve_core(self):
+        for link in (".fablify", ".fablify/lessons.md"):
+            with self.subTest(link=link), tempfile.TemporaryDirectory(dir=ROOT) as directory:
+                project = Path(directory) / "project"
+                sibling = Path(directory) / "sibling"
+                external = sibling / ".fablify/lessons.md"
+                external.parent.mkdir(parents=True)
+                external.write_text(
+                    "## L-001 Sibling rule\n- Trigger: A change\n- Origin: Verification\n"
+                    "- Date: 2026-03-01\n- Status: active\n", encoding="utf-8",
+                )
+                local = project / link
+                local.parent.mkdir(parents=True)
+                local.symlink_to(sibling / link)
+                self.assertEqual(self._start(str(project), "startup"), self.core)
+
     def test_malformed_lessons_preserve_core(self):
         with tempfile.TemporaryDirectory(dir=ROOT) as directory:
             path = Path(directory) / ".fablify/lessons.md"

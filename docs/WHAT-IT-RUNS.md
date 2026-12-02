@@ -22,10 +22,11 @@ context budget. Missing plan files and invalid plans are logged.
 
 | Event | Matcher | Command | Timeout | Reads | Writes | Runs | Can block? |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `Stop` | — | `"${CLAUDE_PLUGIN_ROOT}/scripts/fablify-run" stop_gate` | 600 | Project configuration, gate state, Git metadata, changed files, active plan state and allowed paths, and the supplied transcript when no test command is configured | `.fablify/state/gate.json` and its lock, `.fablify/state/failures.jsonl` and its lock, per-session no-Git notice and lock, and disposable replay worktrees when needed | Git, the configured test command, and targeted test replay commands when applicable | Yes, for a failed test command, a replay finding configured to block, or a success claim without test evidence in transcript mode |
+| `Stop` | — | `"${CLAUDE_PLUGIN_ROOT}/scripts/fablify-run" stop_gate` | 600 | Project configuration, gate state, Git metadata, changed files, active plan state and allowed paths, and the supplied transcript when no test command is configured | `.fablify/state/gate.json` and its lock, `.fablify/state/failures.jsonl` and its lock, per-session no-Git notice and lock, and disposable replay and mutation worktrees when needed | Git, the configured test command, targeted test replay when applicable, and mutation in the max profile with at least 30 seconds remaining | Yes, for a failed test command, a replay finding configured to block, or a success claim without test evidence in transcript mode |
 
-The local journal records red test blocks, new suspect tests, and flagged
-out-of-scope paths. Each entry contains a UTC date, an event kind, and path or
+The local journal records red test blocks, new suspect tests, surviving mutants,
+and flagged out-of-scope paths. Surviving mutants trigger a user warning without
+blocking the turn. Each entry contains a UTC date, an event kind, and path or
 test identifiers. Use `scripts/fablify-run lessons failures --since YYYY-MM-DD`
 to count events from that date onward, or `scripts/fablify-run lessons list`
 to inspect the project lessons.

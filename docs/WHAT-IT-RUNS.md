@@ -10,9 +10,11 @@ every occurrence of the event. Any hook can record failures in
 
 | Event | Matcher | Command | Timeout | Reads | Writes | Runs | Can block? |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `SessionStart` | `startup\|resume\|clear\|compact` | `"${CLAUDE_PLUGIN_ROOT}/scripts/fablify-run" session_start` | 10 | Project `.fablify/config.json`, profile option, the bundled discipline skill, and active plan state and Markdown on resume or compaction | Error log on failure | Git to locate the project root | No |
+| `SessionStart` | `startup\|resume\|clear\|compact` | `"${CLAUDE_PLUGIN_ROOT}/scripts/fablify-run" session_start` | 10 | Project `.fablify/config.json`, profile option, the bundled discipline skill, `.fablify/lessons.md`, and active plan state and Markdown on resume or compaction | Error log on failure | Git to locate the project root | No |
 
-On resume or compaction, the hook appends an active plan summary of up to
+Every session start includes complete active lessons, newest first, within
+`lessons.max_chars` including the heading. On resume or compaction, the hook
+appends an active plan summary of up to
 1,200 characters including its heading. This summary is outside the permanent
 context budget. Missing plan files and invalid plans are logged.
 
@@ -20,7 +22,13 @@ context budget. Missing plan files and invalid plans are logged.
 
 | Event | Matcher | Command | Timeout | Reads | Writes | Runs | Can block? |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `Stop` | — | `"${CLAUDE_PLUGIN_ROOT}/scripts/fablify-run" stop_gate` | 600 | Project configuration, gate state, Git metadata, changed files, active plan state and allowed paths, and the supplied transcript when no test command is configured | `.fablify/state/gate.json` and its lock, per-session no-Git notice and lock, and disposable replay worktrees when needed | Git, the configured test command, and targeted test replay commands when applicable | Yes, for a failed test command, a replay finding configured to block, or a success claim without test evidence in transcript mode |
+| `Stop` | — | `"${CLAUDE_PLUGIN_ROOT}/scripts/fablify-run" stop_gate` | 600 | Project configuration, gate state, Git metadata, changed files, active plan state and allowed paths, and the supplied transcript when no test command is configured | `.fablify/state/gate.json` and its lock, `.fablify/state/failures.jsonl` and its lock, per-session no-Git notice and lock, and disposable replay worktrees when needed | Git, the configured test command, and targeted test replay commands when applicable | Yes, for a failed test command, a replay finding configured to block, or a success claim without test evidence in transcript mode |
+
+The local journal records red test blocks, new suspect tests, and flagged
+out-of-scope paths. Each entry contains a UTC date, an event kind, and path or
+test identifiers. Use `scripts/fablify-run lessons failures --since YYYY-MM-DD`
+to count events from that date onward, or `scripts/fablify-run lessons list`
+to inspect the project lessons.
 
 On nonblocking turns, the hook warns about up to ten changed files outside
 the active plan and configured allowances. It records each warned file set in

@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import re
 
-from . import gitutil, globs, plan
+from . import gitutil, globs, journal, plan
 from .config import load_config
 from .paths import project_root
 
@@ -32,6 +32,12 @@ def out_of_scope(root, cfg) -> list[str]:
     ]
 
 
+def record_findings(root, files):
+    """Journal the paths reported by a scope check."""
+    if files:
+        journal.record(root, "out_of_scope", files)
+
+
 def main(argv):
     """Print scope findings as JSON."""
     if argv in (["check", "-h"], ["check", "--help"]):
@@ -41,4 +47,6 @@ def main(argv):
         raise ValueError("Usage: fablify-run scope check")
     root = project_root(Path.cwd())
     cfg, _ = load_config(root)
-    print(json.dumps({"out_of_scope": out_of_scope(root, cfg)}))
+    files = out_of_scope(root, cfg)
+    record_findings(root, files)
+    print(json.dumps({"out_of_scope": files}))

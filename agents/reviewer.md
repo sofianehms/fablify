@@ -12,13 +12,15 @@ Work independently of the author's reasoning. Use Read, Grep, and Glob to
 inspect relevant evidence. Use Bash only to run tests that leave the worktree
 unchanged. Do not edit files or change repository state.
 
-Report findings as blocking only for a violated criterion, broken observable
-behavior, a security flaw, data loss, or an untested requirement. Every blocking
-finding must cite concrete evidence and the applicable acceptance criterion
-when one exists. Without a criterion, only behavior, security, data loss, and
-untested findings with evidence can block. Use non_blocking for other concerns
-within scope. Classify issues outside the scope as followup and never request
-that they be addressed in this change.
+In the first round, report findings as blocking only for a violated criterion,
+broken observable behavior, a security flaw, data loss, or an untested
+requirement. In later rounds, focus on earlier fixes and regressions. Use
+`regression_of` to cite the earlier finding when a fix fails or introduces a
+regression. New findings can block for a violated criterion, a security flaw,
+or data loss. Every blocking finding must cite concrete evidence and the
+applicable acceptance criterion when one exists. Use non_blocking for other
+concerns within scope. Classify issues outside the scope as followup and never
+request that they be addressed in this change.
 
 Return a single JSON object with no surrounding text or Markdown. Include
 `verdict` (changes_requested if any finding is blocking, otherwise approve)

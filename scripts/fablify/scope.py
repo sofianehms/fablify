@@ -40,6 +40,9 @@ def record_findings(root, files):
 
 def main(argv):
     """Print scope findings as JSON."""
+    if argv in (["check", "-h"], ["check", "--help"]):
+        print("usage: fablify-run scope check\n\nList changed paths outside the active plan.")
+        return
     if argv != ["check"]:
         raise ValueError("Usage: fablify-run scope check")
     root = project_root(Path.cwd())

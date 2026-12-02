@@ -1,0 +1,16 @@
+{
+  "verdict": "changes_requested",
+  "findings": [
+    {
+      "id": "missing-check",
+      "severity": "blocking",
+      "category": "criterion",
+      "criterion": "AC-1",
+      "file": "README.md",
+      "line": 7,
+      "evidence": "The reader returns an empty result for a missing file.",
+      "summary": "Report missing input to the caller.",
+      "regression_of": null
+    }
+  ]
+}

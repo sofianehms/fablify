@@ -60,6 +60,13 @@ class ReviewStateTests(unittest.TestCase):
         self.assertEqual(result["findings"][0]["id"], "missing-check")
         self.assertEqual(warnings, [])
 
+    def test_extracts_object_after_bracketed_prose(self):
+        for heading in ("[Review summary]", "[x] checked\n[ ] pending", "See [1] and [note]."):
+            with self.subTest(heading=heading):
+                result, _ = validate(f"{heading}\n{fixture('surrounded')}", [])
+                self.assert_finding(result, "changes_requested", "blocking")
+                self.assertEqual(result["findings"][0]["id"], "missing-check")
+
     def test_unreadable_output(self):
         with self.assertRaisesRegex(ValueError, "no readable JSON object"):
             validate(fixture("unreadable"), [])

@@ -18,21 +18,34 @@ _CATEGORIES = (*_BLOCKING_CATEGORIES, "criterion", "other")
 _REQUIRED_TEXT = ("id", "file", "summary")
 _OPTIONAL_TEXT = ("criterion", "regression_of")
 _FINDING_FIELDS = {*_REQUIRED_TEXT, *_OPTIONAL_TEXT, "severity", "category", "line", "evidence"}
-_CONTAINER_START = re.compile(r"\{[A-Za-z]+(?:[ \t]+[A-Za-z]+)*\}|(?P<start>\{|\[)")
+# Placeholders such as ``{file name}`` and brackets that do not open a JSON
+# value (``[Review summary]``) are prose; only real containers are decoded.
+_CONTAINER_START = re.compile(
+    r"\{[A-Za-z]+(?:[ \t]+[A-Za-z]+)*\}"
+    r"|(?P<start>\{|\[(?=\s*(?:[\[\]{\"\-\d]|true\b|false\b|null\b)))"
+)
 
 
 def _first_object(output_text):
-    for match in _CONTAINER_START.finditer(output_text):
+    """Return the first top-level JSON object in the output.
+
+    Prose brackets are skipped by the pattern. A container that fails to
+    decode is truncated or malformed and is rejected, so values nested in
+    it can never surface as an approval. A complete array (a ``[1]``
+    reference, for example) is skipped whole, never searched inside.
+    """
+    decoder = json.JSONDecoder()
+    position = 0
+    while match := _CONTAINER_START.search(output_text, position):
+        position = match.end()
         if match["start"] is None:
             continue
-        # A failed outer decode must never expose nested values as reviews.
         try:
-            result, _ = json.JSONDecoder().raw_decode(output_text, match.start())
+            result, position = decoder.raw_decode(output_text, match.start())
         except json.JSONDecodeError as error:
             raise ValueError("Review output contains no readable JSON object") from error
         if isinstance(result, dict):
             return result
-        break
     raise ValueError("Review output contains no readable JSON object")
 
 

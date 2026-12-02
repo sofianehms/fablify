@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
@@ -6,9 +7,10 @@ import subprocess
 import tempfile
 import unittest
 
-from scripts.fablify.journal import journal_path
+from scripts.fablify.frontmatter import parse_frontmatter
+from scripts.fablify.journal import journal_path, record
 from scripts.fablify.lessons import active
-from tests.helpers.hookrun import ROOT
+from tests.helpers.hookrun import ROOT, run_launcher
 
 
 class LessonsTests(unittest.TestCase):
@@ -20,6 +22,79 @@ class LessonsTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout
+
+    def test_add_uses_next_identifier_and_preserves_existing_content(self):
+        existing = (
+            "# Project lessons\r\n\r\nNotes to keep.\r\n\r\n"
+            "## L-009 Existing rule\r\n- Trigger: A change\r\n- Origin: Verification\r\n"
+            "- Date: 2026-03-01\r\n- Status: retired\r\n\r\n"
+            "## L-012 Incomplete"
+        )
+        with tempfile.TemporaryDirectory(dir=ROOT) as directory:
+            path = Path(directory) / ".fablify/lessons.md"
+            path.parent.mkdir()
+            path.write_bytes(existing.encode("utf-8"))
+            self.assertEqual(self.launch(
+                directory, "add", "--rule", "Run the checks", "--trigger", "Before review",
+                "--origin", "Repeated failures",
+            ), "L-013\n")
+            self.assertTrue(path.read_bytes().startswith(existing.encode("utf-8") + b"\r\n\r\n"))
+            listing = self.launch(directory, "list")
+            self.assertIn("## L-009 Existing rule\n", listing)
+            self.assertIn(
+                "## L-013 Run the checks\n- Trigger: Before review\n- Origin: Repeated failures\n",
+                listing,
+            )
+            self.assertTrue(listing.endswith("- Status: proposed\n"))
+            proposed = path.read_bytes()
+            self.launch(directory, "activate", "L-013")
+            self.assertEqual(path.read_bytes(), proposed.replace(
+                b"- Status: proposed\r\n", b"- Status: active\r\n",
+            ))
+
+    def test_journal_lesson_lifecycle_in_session_start(self):
+        with tempfile.TemporaryDirectory(dir=ROOT) as directory:
+            def context():
+                result = run_launcher(
+                    "session_start", {"cwd": directory, "source": "startup"}, cwd=directory,
+                    env={"GIT_CEILING_DIRECTORIES": str(ROOT)},
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                return json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
+
+            for _ in range(2):
+                record(directory, "red_gate", ["tests/test_app.py"])
+            since = datetime.now(timezone.utc).date() - timedelta(days=30)
+            counts = json.loads(self.launch(directory, "failures", "--since", since.isoformat()))
+            self.assertEqual(counts, {"red_gate": {"count": 2, "paths": {"tests/test_app.py": 2}}})
+
+            rule = "Verify test_app fails before changing app code."
+            identifier = self.launch(
+                directory, "add", "--rule", rule, "--trigger", "When changing app code",
+                "--origin", "Two red_gate failures in tests/test_app.py",
+            ).strip()
+            self.assertEqual(identifier, "L-001")
+            self.assertNotIn(rule, context())
+            self.launch(directory, "activate", identifier)
+            self.assertIn(f"## {identifier} {rule}", context())
+            self.launch(directory, "retire", identifier)
+            self.assertNotIn(rule, context())
+            self.assertTrue(self.launch(directory, "list").endswith("- Status: retired\n"))
+
+    def test_skill_waits_for_explicit_confirmation_before_activation(self):
+        path = ROOT / "skills/lesson/SKILL.md"
+        fields, body = parse_frontmatter(path.read_text(encoding="utf-8"))
+        self.assertIs(fields["disable-model-invocation"], True)
+        self.assertIn("/fablify:lesson", body)
+        proposal = body.index("fablify-run lessons add")
+        confirmation = body.index("Wait for their reply.")
+        approval = body.index("Only after the user explicitly replies yes")
+        activation = body.index("activate")
+        self.assertLess(proposal, confirmation)
+        self.assertLess(confirmation, approval)
+        self.assertLess(approval, activation)
+        self.assertEqual(body.count("activate"), 1)
+        self.assertIn("fablify-run lessons activate <id>", body)
 
     def test_commands_refuse_cross_project_symlinks(self):
         cases = (

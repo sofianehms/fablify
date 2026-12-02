@@ -50,7 +50,7 @@ def read_text(path: str | PathLike, *, newline: str | None = None) -> str:
 
 @contextmanager
 def open_project_text(
-    root: str | PathLike, path: Path, *, errors: str = "strict",
+    root: str | PathLike, path: Path, *, errors: str = "strict", newline: str | None = None,
 ) -> Iterator[TextIO]:
     """Open a regular project file without following symlinks below the root."""
     root = Path(root)
@@ -72,7 +72,7 @@ def open_project_text(
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise OSError("Expected a regular project file")
-        with os.fdopen(fd, encoding="utf-8", errors=errors, closefd=False) as stream:
+        with os.fdopen(fd, encoding="utf-8", errors=errors, newline=newline, closefd=False) as stream:
             yield stream
     finally:
         os.close(fd)

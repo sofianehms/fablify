@@ -297,9 +297,10 @@ def _sync(root, worktree, head, remaining, git):
         shutil.copy2(source, destination)
 
 
-def analyze(root, base, cfg):
+def analyze(root, base, cfg, *, deadline=None):
     """Run the configured suite on isolated mutants and return a JSON-ready result."""
-    deadline = time.monotonic() + cfg["mutation"]["budget_s"]
+    budget_deadline = time.monotonic() + cfg["mutation"]["budget_s"]
+    deadline = budget_deadline if deadline is None else min(deadline, budget_deadline)
     reports = []
     exhausted = False
 

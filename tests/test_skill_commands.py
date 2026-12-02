@@ -8,7 +8,7 @@ from tests.helpers.hookrun import ROOT
 from tests.test_frontmatter import metadata_paths
 
 
-COMMAND = re.compile(r"\bfablify-run[ \t]+([\w-]+)[ \t]+([\w-]+)", re.ASCII)
+COMMAND = re.compile(r"\bfablify-run[ \t]+([\w-]+)[ \t]+(\w[\w-]*)", re.ASCII)
 
 
 def referenced_commands(text):
@@ -37,6 +37,7 @@ class SkillCommandsTests(unittest.TestCase):
                     "fablify-run " + continuation + "  plan " + continuation
                     + "  cur" + continuation + "rent\n"
                     + "fablify-run plan check <Sn>\n"
+                    + "fablify-run verify --text\n"
                     + "fablify-run plan\nsummary"
                 )
                 self.assertEqual(referenced_commands(text), {("plan", "current"), ("plan", "check")})

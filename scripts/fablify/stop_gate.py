@@ -9,7 +9,7 @@ from pathlib import Path
 import shlex
 import time
 
-from . import can_fail, gitutil, journal, proc, scope, state, transcript
+from . import can_fail, gitutil, journal, mutate, proc, scope, state, transcript
 from .config import load_config
 from .hookio import log_error, run_hook
 
@@ -28,13 +28,8 @@ def _no_repository(cwd, session_id):
     return _warning("Stop gate needs a git repository")
 
 
-def _check_can_fail(root, config, gate, revision, fingerprint, deadline) -> dict[str, str] | None:
+def _check_can_fail(root, config, gate, base, fingerprint, deadline) -> dict[str, str] | None:
     """Update replay state in gate and return an optional Stop response."""
-    dirty = gitutil.is_dirty(root)
-    base = revision if dirty else gate.get("last_green_head")
-    if not base or (not dirty and base == revision):
-        return None
-
     changed = gitutil.changed_files(root, base)
     files = can_fail.analyze(root, base, changed, config, deadline).get("files", {})
     new_pairs = []
@@ -69,6 +64,24 @@ def _check_can_fail(root, config, gate, revision, fingerprint, deadline) -> dict
     if warnings:
         response["systemMessage"] = "\n".join(warnings)
     return response or None
+
+
+def _mutation_warning(root, config, base, deadline):
+    if deadline - time.monotonic() < 30:
+        return None
+    try:
+        result = mutate.analyze(root, base, config, deadline=deadline)
+    except (OSError, ValueError, RuntimeError) as error:
+        log_error("stop_gate", error, root)
+        return None
+    survivors = [
+        f'{mutant["file"]}:{mutant["line"]} ({mutant["operator"]})'
+        for mutant in result["mutants"] if mutant["status"] == "survived"
+    ]
+    if survivors:
+        journal.record(root, "survived_mutant", survivors)
+        return "Surviving mutants:\n" + "\n".join(survivors)
+    return None
 
 
 def _verify(root, path, config, active, started):
@@ -111,9 +124,21 @@ def _verify(root, path, config, active, started):
 
     gate.pop("can_fail_warning", None)
     response = None
-    if config["can_fail"]["enabled"]:
-        deadline = started + settings["timeout_s"] - 30
-        response = _check_can_fail(root, config, gate, revision, fingerprint, deadline)
+    replay_enabled = config["can_fail"]["enabled"]
+    mutation_in_gate = config["mutation"]["in_stop_gate"]
+    if replay_enabled or mutation_in_gate:
+        dirty = gitutil.is_dirty(root)
+        base = revision if dirty else gate.get("last_green_head")
+        if base and (dirty or base != revision):
+            deadline = started + settings["timeout_s"]
+            if replay_enabled:
+                response = _check_can_fail(root, config, gate, base, fingerprint, deadline - 30)
+            if mutation_in_gate:
+                warning = _mutation_warning(root, config, base, deadline)
+                if warning:
+                    response = response or {}
+                    previous = response.get("systemMessage")
+                    response["systemMessage"] = f"{previous}\n{warning}" if previous else warning
     blocked = response and response.get("decision") == "block"
     gate.update(last_green_fp=fingerprint, last_green_head=revision,
                 consecutive_blocks=blocks + 1 if blocked else 0)

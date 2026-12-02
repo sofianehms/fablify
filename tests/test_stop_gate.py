@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from scripts.fablify import stop_gate
+from scripts.fablify.journal import journal_path
 from tests.helpers.hookrun import ROOT, run_launcher
 from tests.helpers.toyrepo import ToyRepo
 
@@ -69,6 +70,12 @@ class StopGateTests(unittest.TestCase):
         path = self.repo.root / ".fablify/runs"
         return int(path.read_text()) if path.exists() else 0
 
+    def failures(self):
+        return [
+            json.loads(line)
+            for line in journal_path(self.repo.root).read_text(encoding="utf-8").splitlines()
+        ]
+
     def set_up_replay(self, profile="balanced", enabled=True):
         self.repo.write(".fablify/config.json", json.dumps({
             "profile": profile,
@@ -101,6 +108,10 @@ class FeatureTests(unittest.TestCase):
 
         self.assertEqual(self.stop(active=True), {"systemMessage": response["reason"]})
         self.assertEqual(self.runs(), 1)
+        records = self.failures()
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["kind"], "cannot_fail")
+        self.assertEqual(records[0]["detail"], ["test_feature.py"])
 
     def test_lean_warns_about_suspicious_test_without_blocking(self):
         self.set_up_replay(profile="lean")
@@ -184,6 +195,13 @@ class FeatureTests(unittest.TestCase):
         self.assertIn("output line 99", excerpt)
         self.assertNotIn("output line 0\n", excerpt)
         self.assertEqual(self.runs(), 1)
+        records = self.failures()
+        self.assertEqual(len(records), 1)
+        self.assertRegex(records[0]["date"], r"^\d{4}-\d{2}-\d{2}$")
+        self.assertEqual(set(records[0]), {"date", "kind", "detail"})
+        self.assertEqual(records[0]["kind"], "red_gate")
+        self.assertEqual(records[0]["detail"], ["mode.txt"])
+        self.assertNotIn("output line", journal_path(self.repo.root).read_text(encoding="utf-8"))
 
     def test_green_skips_unchanged_worktree_and_rechecks_edits(self):
         self.assertIsNone(self.stop())

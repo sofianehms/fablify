@@ -135,21 +135,25 @@ def locked(path: Path, *, blocking: bool = False) -> Iterator[None]:
             yield
 
 
-def append_jsonl(path: str | os.PathLike, value: Any) -> None:
-    """Append and rotate under a lock, raising BlockingIOError if it is busy."""
+def append_jsonl(
+    path: str | os.PathLike, value: Any, *, rotate: bool = True, blocking: bool = False,
+) -> None:
+    """Append under a lock and optionally rotate at the log size limit."""
     path = Path(path)
     record = (json.dumps(value) + "\n").encode("utf-8")
-    if len(record) > LOG_LIMIT:
+    if rotate and len(record) > LOG_LIMIT:
         raise ValueError("Log record exceeds the size limit")
     with _prepare(path) as directory:
         lock_fd = _open_append(directory, path.name + ".lock")
         with os.fdopen(lock_fd, "ab") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            flags = fcntl.LOCK_EX if blocking else fcntl.LOCK_EX | fcntl.LOCK_NB
+            fcntl.flock(lock, flags)
             rotated = path.name + ".1"
-            _entry(directory, rotated)
+            if rotate:
+                _entry(directory, rotated)
             log_fd = _open_append(directory, path.name)
             with os.fdopen(log_fd, "ab") as log:
-                if os.fstat(log.fileno()).st_size + len(record) <= LOG_LIMIT:
+                if not rotate or os.fstat(log.fileno()).st_size + len(record) <= LOG_LIMIT:
                     log.write(record)
                     return
             os.replace(path.name, rotated, src_dir_fd=directory, dst_dir_fd=directory)

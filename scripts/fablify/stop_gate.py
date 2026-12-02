@@ -9,7 +9,7 @@ from pathlib import Path
 import shlex
 import time
 
-from . import can_fail, gitutil, proc, scope, state, transcript
+from . import can_fail, gitutil, journal, proc, scope, state, transcript
 from .config import load_config
 from .hookio import log_error, run_hook
 
@@ -58,6 +58,8 @@ def _check_can_fail(root, config, gate, revision, fingerprint, deadline) -> dict
     if reasons or warnings:
         gate["can_fail_warning"] = "\n".join(reasons + warnings)
         gate["can_fail_seen"] = (seen + new_pairs)[-200:]
+    if new_pairs:
+        journal.record(root, "cannot_fail", [file for file, _ in new_pairs])
     if "unknown" in files.values():
         warnings.append("Could not determine whether some changed tests can fail.")
 
@@ -98,6 +100,12 @@ def _verify(root, path, config, active, started):
     if result.code != 0:
         gate.update(last_red_fp=fingerprint, consecutive_blocks=blocks + 1)
         state.write_json(path, gate)
+        try:
+            files = gitutil.changed_files(root, gate.get("last_green_head") or revision)
+        except RuntimeError as error:
+            log_error("stop_gate", error, root)
+            files = []
+        journal.record(root, "red_gate", files)
         output = proc.fence(proc.excerpt(result.output).removesuffix("\n"), "test output")
         return {"decision": "block", "reason": f"`{command}` exited with code {result.code}.\n{output}"}
 
@@ -168,6 +176,7 @@ def _scope_warning(root, config):
             return None
         seen.append(fingerprint)
         state.write_json(path, gate)
+        scope.record_findings(root, files)
 
     message = "Out of scope: " + ", ".join(files[:10])
     if len(files) > 10:

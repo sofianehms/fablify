@@ -1,0 +1,34 @@
+"""Keep a local history of verification and scope findings."""
+
+from datetime import datetime, timezone
+
+from . import state
+from .hookio import log_error
+
+
+KINDS = frozenset({"red_gate", "cannot_fail", "out_of_scope", "survived_mutant"})
+
+
+def journal_path(root):
+    return state.state_dir(root) / "failures.jsonl"
+
+
+def valid_detail(detail):
+    """Check the format of the path and test identifiers."""
+    return isinstance(detail, list) and all(
+        isinstance(item, str) and item and "\0" not in item for item in detail
+    )
+
+
+def record(root, kind, detail):
+    """Append an event whose detail contains only paths or test names."""
+    if kind not in KINDS or not valid_detail(detail):
+        raise ValueError("Invalid journal kind or detail")
+    try:
+        state.append_jsonl(journal_path(root), {
+            "date": datetime.now(timezone.utc).date().isoformat(),
+            "kind": kind,
+            "detail": detail,
+        }, rotate=False, blocking=True)
+    except OSError as error:
+        log_error("journal", error, root)

@@ -101,6 +101,39 @@ class SessionStartTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
 
+    def test_only_active_lessons_are_injected_for_every_source(self):
+        examples = (
+            "## L-001 Apply the active rule\n"
+            "- Trigger: A failing check\n- Origin: Verification\n"
+            "- Date: 2026-03-01\n- Status: active"
+        )
+        with tempfile.TemporaryDirectory(dir=ROOT) as directory:
+            path = Path(directory) / ".fablify/lessons.md"
+            path.parent.mkdir()
+            path.write_text("\n\n".join((
+                examples,
+                examples.replace("L-001", "L-002").replace("active", "proposed"),
+                examples.replace("L-001", "L-003").replace("active", "retired"),
+            )), encoding="utf-8")
+            for source in ("startup", "resume", "clear", "compact"):
+                with self.subTest(source=source):
+                    self.assertEqual(
+                        self._start(directory, source),
+                        self.core + "\n\nProject lessons\n\n" + examples,
+                    )
+
+    def test_malformed_lessons_preserve_core(self):
+        with tempfile.TemporaryDirectory(dir=ROOT) as directory:
+            path = Path(directory) / ".fablify/lessons.md"
+            path.parent.mkdir()
+            for content in (
+                b"## L-001 A partial lesson\n- Status: active\n",
+                b"\xff",
+            ):
+                with self.subTest(content=content):
+                    path.write_bytes(content)
+                    self.assertEqual(self._start(directory, "startup"), self.core)
+
     def test_anchor_on_compact_and_resume_only(self):
         template = (ROOT / "tests/fixtures/plans/valid.md").read_text(encoding="utf-8")
         with tempfile.TemporaryDirectory(dir=ROOT) as directory:

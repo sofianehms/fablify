@@ -4,6 +4,7 @@ import sys
 import unittest
 
 from scripts.fablify.config import load_config
+from scripts.fablify.journal import journal_path
 from scripts.fablify.scope import out_of_scope
 from tests.helpers.hookrun import ROOT, run_launcher
 from tests.helpers.toyrepo import ToyRepo
@@ -40,6 +41,9 @@ class ScopeTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout), {"out_of_scope": ["README.md", "docs/new.md"]})
+        record = json.loads(journal_path(self.repo.root).read_text(encoding="utf-8"))
+        self.assertEqual(record["kind"], "out_of_scope")
+        self.assertEqual(record["detail"], ["README.md", "docs/new.md"])
 
     def test_warns_once_per_file_set_without_blocking(self):
         self.assertEqual(self.stop(), {"systemMessage": "Out of scope: README.md"})
@@ -50,6 +54,14 @@ class ScopeTests(unittest.TestCase):
         self.assertEqual(self.stop(), {"systemMessage": "Out of scope: README.md, notes.md"})
         new_file.unlink()
         self.assertEqual(self.stop(), {})
+        records = [
+            json.loads(line)
+            for line in journal_path(self.repo.root).read_text(encoding="utf-8").splitlines()
+        ]
+        self.assertEqual([record["kind"] for record in records], ["out_of_scope"] * 2)
+        self.assertEqual([record["detail"] for record in records], [
+            ["README.md"], ["README.md", "notes.md"],
+        ])
 
     def test_scope_exemptions(self):
         for settings in ({"extra_allow": ["README.md"]}, {"from_plan": False}):

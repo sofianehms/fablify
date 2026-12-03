@@ -15,7 +15,7 @@ from .paths import is_sensitive
 JS_SOURCE_EXTENSIONS = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs")
 _JS_EXTENSIONS = (*JS_SOURCE_EXTENSIONS, ".json")
 _JS_IMPORT = re.compile(
-    r"""(?<![\w$.])(?:import\s*(?:\(\s*|(?:[\w$*,{}\s]*?(?<![\w$])from\s*)?)|require\s*\(\s*)"""
+    r"""(?<![\w$.])(?:import\s*(?:\(\s*|(?:(?:[\w$*,{}\s]|/\*[\s\S]*?\*/|//[^\n]*)*?(?<![\w$])from\s*)?)|require\s*\(\s*)"""
     r"""(?P<quote>['"])(?P<path>[^'"\r\n]+)(?P=quote)"""
     r"""|//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`"""
 )

@@ -81,6 +81,32 @@ test = ["test-tool"]
             "import source_pkg, some_package, extra, test_tool, other_package, unrelated"
         ), [("unrelated", "Python package not installed?")])
 
+    def test_manifest_without_dependency_declaration_is_ignored(self):
+        self.repo.write("pyproject.toml", "[build-system]\nrequires = ['setuptools']\n")
+        self.assertEqual(self.findings("import missing"), [])
+
+    def test_inline_optional_dependencies(self):
+        self.repo.write("pyproject.toml", """
+[project]
+name = "demo"
+optional-dependencies = { extra = ["declared-package"] }
+""")
+        self.assertEqual(self.findings("import declared_package, missing"),
+                         [("missing", "Python package not installed?")])
+
+    def test_submodule_imported_from_package(self):
+        self.repo.write("pkg/__init__.py", "")
+        self.repo.write("pkg/sub.py", "")
+        self.repo.write("pkg/nested/__init__.py", "")
+        self.assertEqual(self.findings("from . import sub, nested, nope\nfrom pkg import sub"),
+                         [("pkg/__init__.py:nope", "symbol not found (invented?)")])
+
+    def test_js_import_with_comment_before_from(self):
+        self.assertEqual(
+            self.findings("import value /* comment */ from 'missing';", file="pkg/edit.js"),
+            [("missing", "package not found (invented?)")],
+        )
+
     def test_plain_import_keeps_local_lookup_when_package_is_missing(self):
         self.repo.write("requirements.txt", "declared-package\n")
         self.repo.write("pkg/sibling.py", "")

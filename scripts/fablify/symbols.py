@@ -67,12 +67,8 @@ _NODE_BUILTINS = frozenset("""
 _NODE_PREFIX_ONLY = {"sea", "sqlite", "test", "test/reporters"}
 _DEPENDENCY = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 _TOML_SECTION = re.compile(r"(?m)^\s*\[([^\[\]\n]+)\][ \t]*(?:#.*)?$")
-_TOML_ARRAY = re.compile(
-    r"""(?m)^[ \t]*(?P<key>[\w.-]+)\s*=\s*\["""
-    r"""(?P<items>(?:[^\]"'#]|"[^"\n]*"|'[^'\n]*'|#[^\n]*)*)\]"""
-)
-_TOML_STRING = re.compile(r"""("[^"\n]*"|'[^'\n]*')|#[^\n]*""")
-_TOML_KEY = re.compile(r"""(?m)^[ \t]*["']?([\w.-]+)["']?[ \t]*=""")
+_TOML_ASSIGNMENT = re.compile(r"""(?m)^[ \t]*["']?([\w.-]+)["']?[ \t]*=[ \t]*""")
+_TOML_TOKEN = re.compile(r"""("[^"\n]*"|'[^'\n]*')|#[^\n]*|([\[\]{}])|\n""")
 
 
 def _normalize(name):
@@ -86,20 +82,45 @@ def _dependency_names(specifications):
             yield _normalize(match[0])
 
 
+def _toml_array_strings(text, start):
+    """Return the strings inside arrays of the TOML value starting at ``start``."""
+    stack = []
+    strings = []
+    for token in _TOML_TOKEN.finditer(text, start):
+        if token[1]:
+            if stack and stack[-1] == "[":
+                strings.append(token[1][1:-1])
+        elif token[2] in ("[", "{"):
+            stack.append(token[2])
+        elif token[2]:
+            if stack:
+                stack.pop()
+        if not stack and (token[2] or token[0] == "\n" or token[1]):
+            break
+    return strings
+
+
 def _toml_dependencies(text):
+    """Return the dependency names a pyproject declares, or None without declarations."""
+    names = set()
+    declared = False
     sections = list(_TOML_SECTION.finditer(text))
     for index, match in enumerate(sections):
         name = match[1].strip()
         end = sections[index + 1].start() if index + 1 < len(sections) else len(text)
         body = text[match.end():end]
-        if name in {"project", "project.optional-dependencies", "dependency-groups"}:
-            for array in _TOML_ARRAY.finditer(body):
-                if name == "project" and array["key"] != "dependencies":
-                    continue
-                strings = (item[1][1:-1] for item in _TOML_STRING.finditer(array["items"]) if item[1])
-                yield from _dependency_names(strings)
-        elif name.startswith("tool.poetry.") and name.endswith(("dependencies", "dev-dependencies")):
-            yield from _dependency_names(_TOML_KEY.findall(body))
+        poetry = name.startswith("tool.poetry") and name.endswith(("dependencies", "dev-dependencies"))
+        if name in {"project.optional-dependencies", "dependency-groups"} or poetry:
+            declared = True
+        for assignment in _TOML_ASSIGNMENT.finditer(body):
+            key = assignment[1]
+            if poetry:
+                names.update(_dependency_names([key]))
+            elif (name in {"project.optional-dependencies", "dependency-groups"}
+                  or (name == "project" and key in {"dependencies", "optional-dependencies"})):
+                declared = True
+                names.update(_dependency_names(_toml_array_strings(body, assignment.end())))
+    return names if declared else None
 
 
 def _project_text(root, path):
@@ -113,9 +134,10 @@ def _project_text(root, path):
 def _declared_dependencies(root):
     names = set()
     manifest = _project_text(root, root / "pyproject.toml")
-    declared = manifest is not None
+    manifest_names = None if manifest is None else _toml_dependencies(manifest)
+    declared = manifest_names is not None
     if declared:
-        names.update(_toml_dependencies(manifest))
+        names.update(manifest_names)
     for path in root.glob("requirements*.txt"):
         content = _project_text(root, path)
         if content is not None:
@@ -181,6 +203,13 @@ def _local_module(path, root, name, level):
         if candidate.is_file():
             return None if paths.is_sensitive(candidate) else candidate
     return None
+
+
+def _is_submodule(module, name):
+    if module.name != "__init__.py":
+        return False
+    package = module.parent
+    return (package / f"{name}.py").is_file() or (package / name).is_dir()
 
 
 def _python_search_folders(root):
@@ -250,7 +279,8 @@ def _python_findings(path, text, root):
                 names = module_names(root, module)
                 if names is not None:
                     for alias in node.names:
-                        if alias.name != "*" and alias.name not in names:
+                        if (alias.name != "*" and alias.name not in names
+                                and not _is_submodule(module, alias.name)):
                             reference = f"{module.relative_to(root)}:{alias.name}"
                             yield reference, "symbol not found (invented?)"
             elif not level and module is None and missing_package(top):

@@ -24,8 +24,18 @@ def _open_followups(root):
 def collect(root):
     """Return the current status without creating any project files."""
     config, warnings, source = load_config_with_source(root)
-    gate = state.read_json(state.state_dir(root) / "gate.json", {})
-    active = plan.active_plan(root)
+    try:
+        gate = state.read_project_json(root, state.state_dir(root) / "gate.json", {})
+        if not isinstance(gate, dict):
+            raise ValueError("Expected a JSON object")
+    except (OSError, ValueError):
+        warnings.append("Unable to read .fablify/state/gate.json")
+        gate = {}
+    try:
+        active = plan.active_plan(root)
+    except (OSError, ValueError):
+        warnings.append("Unable to read the active plan")
+        active = None
     step = plan.current_step(active[1]) if active else None
     recorded = lessons.read_lessons(root)
     return {

@@ -4,9 +4,9 @@ from copy import deepcopy
 import json
 import os
 from pathlib import Path
-import stat
 
-from .paths import fablify_dir, project_root, read_text
+from .paths import fablify_dir, project_root
+from .state import read_project_json
 
 
 _COMMON = {
@@ -64,12 +64,7 @@ def plugin_option(key):
 
 def _read_overrides(root, warnings):
     try:
-        path = fablify_dir(root) / "config.json"
-        if not stat.S_ISREG(path.stat().st_mode):
-            raise OSError("Expected a regular file")
-        overrides = json.loads(read_text(path))
-    except FileNotFoundError:
-        return {}
+        overrides = read_project_json(root, fablify_dir(root) / "config.json", {})
     except (OSError, ValueError, RuntimeError, TypeError):
         warnings.append("Unable to read .fablify/config.json")
         return {}

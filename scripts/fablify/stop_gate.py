@@ -23,7 +23,7 @@ def _no_repository(cwd, session_id):
     if session_id:
         notice = state.session_dir(cwd, session_id) / "stop_gate_no_git.json"
         with state.locked(notice):
-            if state.read_json(notice, False):
+            if state.read_project_json(cwd, notice, False):
                 return None
             state.write_json(notice, True)
     return _warning("Stop gate needs a git repository")
@@ -88,7 +88,7 @@ def _mutation_warning(root, config, base, deadline):
 def _verify(root, path, config, active, started):
     command = config["test_cmd"]
     settings = config["stop_gate"]
-    gate = state.read_json(path, {})
+    gate = state.read_project_json(root, path, {})
     if not active and gate.get("consecutive_blocks", 0):
         gate["consecutive_blocks"] = 0
         state.write_json(path, gate)
@@ -164,7 +164,7 @@ def _require_proof(root, cwd, event):
 
     path = state.state_dir(root) / "gate.json"
     with state.locked(path):
-        gate = state.read_json(path, {})
+        gate = state.read_project_json(root, path, {})
         # A fresh Stop starts a new attempt sequence.
         gate["consecutive_blocks"] = 1
         state.write_json(path, gate)
@@ -197,7 +197,7 @@ def _scope_warning(root, config):
     fingerprint = hashlib.sha256(json.dumps(files).encode("ascii")).hexdigest()
     path = state.state_dir(root) / "gate.json"
     with state.locked(path):
-        gate = state.read_json(path, {})
+        gate = state.read_project_json(root, path, {})
         seen = gate.setdefault("scope_seen", [])
         if fingerprint in seen:
             return None

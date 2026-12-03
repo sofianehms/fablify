@@ -94,6 +94,19 @@ class FeatureTests(unittest.TestCase):
         pass
 """)
 
+    def test_stop_rejects_symlinked_gate_snapshot_before_running_tests(self):
+        other = ToyRepo(self)
+        snapshot = '{"consecutive_blocks": 2}'
+        target = other.write("gate.json", snapshot)
+        path = self.repo.root / ".fablify/state/gate.json"
+        path.parent.mkdir(parents=True)
+        path.symlink_to(target)
+
+        self.assertEqual(self.stop(), {"systemMessage": "Fablify: hook failed."})
+        self.assertEqual(self.runs(), 0)
+        self.assertTrue(path.is_symlink())
+        self.assertEqual(target.read_text(), snapshot)
+
     def test_balanced_blocks_suspicious_test_once_then_warns(self):
         self.set_up_replay()
         self.write_suspicious_change()

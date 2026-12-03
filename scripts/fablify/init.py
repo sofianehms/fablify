@@ -10,6 +10,13 @@ from .config import _PROFILES
 from .paths import fablify_dir, open_project_text, project_root
 
 
+_TOOL_TABLE = re.compile(
+    r"""^[ \t]*\[[ \t]*(?:tool|"tool"|'tool')[ \t]*\.[ \t]*"""
+    r"""(?:(?P<bare>pytest|ruff)|"(?P<basic>pytest|ruff)"|'(?P<literal>pytest|ruff)')[ \t]*[.\]]""",
+    re.MULTILINE,
+)
+
+
 def _read(root, name):
     try:
         with open_project_text(root, root / name) as stream:
@@ -20,10 +27,11 @@ def _read(root, name):
 
 def detect(root):
     """Return ordered command proposals by inspecting project files."""
-    pyproject = _read(root, "pyproject.toml")
+    tools = {next(name for name in match.groups() if name)
+             for match in _TOOL_TABLE.finditer(_read(root, "pyproject.toml"))}
     tests = []
     linters = []
-    if (re.search(r"^\s*\[\s*tool\.pytest[.\s\]]", pyproject, re.MULTILINE)
+    if ("pytest" in tools
             or any((root / name).is_file() for name in ("pytest.ini", "conftest.py"))):
         tests.append("python -m pytest -q")
     elif (root / "tests").is_dir():
@@ -43,7 +51,7 @@ def detect(root):
         tests.append("go test ./...")
     if (root / "Cargo.toml").is_file():
         tests.append("cargo test")
-    if re.search(r"^\s*\[\s*tool\.ruff[.\s\]]", pyproject, re.MULTILINE):
+    if "ruff" in tools:
         linters.append("ruff check {file}")
     if any(path.is_file() for path in root.glob("eslint.config.*")):
         linters.append("npx eslint {file}")

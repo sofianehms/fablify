@@ -10,7 +10,7 @@ from pathlib import Path
 import re
 
 from . import gitutil, state
-from .paths import fablify_dir, project_root, read_text
+from .paths import fablify_dir, open_project_text, project_root, read_text
 
 
 _SECTIONS = ("Goal", "Acceptance criteria", "Out of scope", "Allowed files", "Steps")
@@ -199,15 +199,15 @@ def _dispatch(args):
 
 
 def _active_plan(root, active_path):
-    active = _active_state(active_path)
+    active = _active_state(root, active_path)
     if active is None:
         raise ValueError("No active plan")
     return _load_plan(root, active)
 
 
-def _active_state(path):
+def _active_state(root, path):
     missing = object()
-    active = state.read_json(path, missing)
+    active = state.read_project_json(root, path, missing)
     if active is missing:
         return None
     if not isinstance(active, dict):
@@ -217,13 +217,14 @@ def _active_state(path):
 
 def _load_plan(root, active):
     path = _plan_path(root, active.get("slug"))
-    text = read_text(path, newline="")
+    with open_project_text(root, path, newline="") as stream:
+        text = stream.read()
     return path, text, parse(text)
 
 
 def active_plan(root):
     """Return the active metadata and parsed plan, or None without a marker."""
-    active = _active_state(state.state_dir(root) / "active-plan.json")
+    active = _active_state(root, state.state_dir(root) / "active-plan.json")
     if active is None:
         return None
     _, _, plan = _load_plan(root, active)

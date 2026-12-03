@@ -24,6 +24,7 @@ class InitStatusTests(unittest.TestCase):
             cwd=self.repo.root, env=env, text=True, capture_output=True, timeout=5,
         )
         self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+        self.assertEqual(result.stderr, "")
         return result.stdout
 
     def test_detect_node(self):
@@ -34,7 +35,7 @@ class InitStatusTests(unittest.TestCase):
         self.assertFalse((self.repo.root / "ran").exists())
 
     def test_detect_make(self):
-        self.repo.write("Makefile", "test: unit\n\ttouch ran\n")
+        self.repo.write("Makefile", ".PHONY: test unit\ntest: unit\n\ttouch ran\nunit:\n")
         self.assertEqual(json.loads(self.cli("init", "detect"))["test_cmds"], ["make test"])
         self.assertFalse((self.repo.root / "ran").exists())
 
@@ -66,6 +67,16 @@ class InitStatusTests(unittest.TestCase):
             self.assertEqual(init.main(["detect"]), 0)
         self.assertEqual(json.loads(output.getvalue())["test_cmds"],
                          ["python -m pytest -q", "npm test --silent"])
+        self.assertFalse((self.repo.root / "ran").exists())
+
+    def test_detect_quoted_tool_tables(self):
+        self.repo.write("pyproject.toml", """[tool."pytest".ini_options]
+['tool' . 'ruff' . lint]
+""")
+        self.assertEqual(json.loads(self.cli("init", "detect")), {
+            "test_cmds": ["python -m pytest -q"],
+            "lint_cmds": ["ruff check {file}"],
+        })
 
     def test_write_creates_config_and_state_ignore(self):
         self.cli("init", "write", "--test-cmd", "make test", "--profile", "max")
@@ -132,3 +143,35 @@ class InitStatusTests(unittest.TestCase):
             "active_lessons": 2, "proposed_lessons": 1, "open_followups": 2,
         }.items():
             self.assertEqual(report[key], value, key)
+
+    def test_status_rejects_symlinked_project_snapshots(self):
+        other = ToyRepo(self)
+        for name, payload, field, default in (
+            ("config.json", {"test_cmd": "external"}, "test_cmd", None),
+            ("state/gate.json", {"last_green": "external"}, "last_green", None),
+            ("state/active-plan.json", {"slug": "example"}, "active_plan", None),
+        ):
+            target = other.write(name, json.dumps(payload))
+            entry = self.repo.root / ".fablify" / name
+            entry.parent.mkdir(parents=True, exist_ok=True)
+            entry.symlink_to(target)
+            if field == "active_plan":
+                plan = (ROOT / "tests/fixtures/plans/valid.md").read_text()
+                self.repo.write(".fablify/plans/example.md", plan)
+            with self.subTest(name=name):
+                report = json.loads(self.cli("status"))
+                self.assertEqual(report[field], default)
+                self.assertTrue(report["warnings"])
+            entry.unlink()
+
+    def test_status_preserves_other_fields_when_gate_snapshot_is_unavailable(self):
+        self.repo.write(".fablify/config.json", '{"test_cmd":"make test"}')
+        for content in ("{", "[]"):
+            with self.subTest(content=content):
+                self.repo.write(".fablify/state/gate.json", content)
+                report = json.loads(self.cli("status"))
+                self.assertEqual(report["test_cmd"], "make test")
+                self.assertIsNone(report["last_green"])
+                self.assertIsNone(report["last_red"])
+                self.assertEqual(report["consecutive_blocks"], 0)
+                self.assertEqual(report["warnings"], ["Unable to read .fablify/state/gate.json"])

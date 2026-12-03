@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Edit hooks flag missing local Python symbols and Python or JavaScript/TypeScript packages in read-guard warn and ask modes.
+
 ## [0.1.0] - 2026-12-03
 
 ### Added

@@ -18,6 +18,7 @@ class EffortTests(unittest.TestCase):
             ("tdd", "medium"),
             ("review", "medium"),
             ("verify", "medium"),
+            ("best-of", "medium"),
             ("lesson", "low"),
             ("init", "low"),
             ("status", "low"),
@@ -34,6 +35,13 @@ class EffortTests(unittest.TestCase):
         self.assertEqual(implementer.get("effort"), "medium")
         self.assertNotIn("effort", reviewer)
         self.assertEqual(reviewer.get("model"), "sonnet")
+
+    def test_best_of_requires_invocation_and_isolates_candidates(self):
+        skill, _ = metadata("skills/best-of/SKILL.md")
+        candidate, _ = metadata("agents/candidate.md")
+        self.assertIs(skill.get("disable-model-invocation"), True)
+        self.assertEqual(candidate.get("effort"), "medium")
+        self.assertEqual(candidate.get("isolation"), "worktree")
 
     def test_review_passes_the_configured_model_to_the_reviewer(self):
         _, body = metadata("skills/review/SKILL.md")

@@ -4,6 +4,8 @@ import hashlib
 import os
 from pathlib import Path
 import stat
+import shutil
+import tempfile
 import time
 
 from . import proc
@@ -13,15 +15,15 @@ _PATHS = ("--", ".", ":(top,exclude).fablify")
 _MAX_HASHED_FILE = 1024 * 1024
 
 
-def _git(cwd, *args, timeout_s=5):
+def _git(cwd, *args, timeout_s=5, env=None):
     return proc.run(
         ["git", *args], cwd=cwd, timeout_s=timeout_s,
-        output_limit=None, decode_errors="surrogateescape",
+        output_limit=None, decode_errors="surrogateescape", env=env,
     )
 
 
-def _output(root, *args, timeout_s=5):
-    result = _git(root, *args, timeout_s=timeout_s)
+def _output(root, *args, timeout_s=5, env=None):
+    result = _git(root, *args, timeout_s=timeout_s, env=env)
     if result.timed_out or result.code != 0:
         raise RuntimeError(f"Git {args[0]} failed")
     return result.output
@@ -38,12 +40,53 @@ def worktree_remove(root, path):
     try:
         _output(root, "worktree", "remove", "--force", "--", str(path))
     finally:
-        _output(root, "worktree", "prune")
+        prune_worktrees(root)
 
 
-def is_dirty(root):
+def worktree_paths(root):
+    """List registered worktree paths, with the primary worktree first."""
+    output = _output(root, "worktree", "list", "--porcelain", "-z")
+    return [Path(field[9:]).resolve() for field in output.split("\0")
+            if field.startswith("worktree ")]
+
+
+def prune_worktrees(root):
+    """Prune stale worktree registrations."""
+    _output(root, "worktree", "prune")
+
+
+def worktree_patch(root, base, scratch):
+    """Build a binary patch from a disposable copy of the candidate index."""
+    index = Path(_output(root, "rev-parse", "--git-path", "index").removesuffix("\n"))
+    with tempfile.TemporaryDirectory(dir=scratch) as directory:
+        snapshot = Path(directory) / "index"
+        env = {**os.environ, "GIT_INDEX_FILE": str(snapshot)}
+        try:
+            shutil.copyfile(root / index, snapshot)
+        except FileNotFoundError:
+            _output(root, "read-tree", "HEAD", env=env)
+        _output(root, "add", "--all", "--", ".", env=env)
+        return _output(
+            root, "diff", "--cached", "--binary", "--full-index", "--no-ext-diff",
+            "--no-textconv", "--no-color", "--no-renames", "--src-prefix=a/",
+            "--dst-prefix=b/", base, "--", ".", env=env,
+        ).encode("utf-8", errors="surrogateescape")
+
+
+def apply_worktree_patch(root, patch, scratch):
+    """Check and apply a binary patch to the worktree and index."""
+    if patch:
+        with tempfile.TemporaryDirectory(dir=scratch) as directory:
+            path = Path(directory) / "candidate.patch"
+            path.write_bytes(patch)
+            _output(root, "apply", "--check", "--3way", "--whitespace=nowarn", "--", str(path))
+            _output(root, "apply", "--3way", "--whitespace=nowarn", "--", str(path))
+
+
+def is_dirty(root, *, include_fablify=False):
     """Return whether Git reports changes within the changed-file path scope."""
-    return bool(_output(root, "status", "--porcelain=v1", "--untracked-files=normal", *_PATHS))
+    paths = ("--", ".") if include_fablify else _PATHS
+    return bool(_output(root, "status", "--porcelain=v1", "--untracked-files=normal", *paths))
 
 
 def toplevel(cwd):

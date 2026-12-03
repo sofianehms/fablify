@@ -92,8 +92,21 @@ override profile defaults.
   test run when at least 30 seconds remain. Best-of defaults to three candidates.
 
 Strict TDD is off by default in all profiles. Hooks never launch a reviewer
-directly. The best-of values are configuration settings and no hook launches
-best-of runs.
+directly. Best-of runs only on request.
+
+## Best-of
+
+The workflow creates isolated Git worktrees sequentially. Each attempt runs
+the configured project tests in its own worktree. The runner reruns those
+tests independently with the configured Stop gate timeout. Only a passing
+patch can be applied, and the original worktree must still match its
+starting state. Application includes non-ignored untracked files and stages
+the winning patch.
+
+Cleanup force-removes the registered worktrees and prunes stale Git
+registrations. The registry remains available after interruption so cleanup
+can resume. An interruption before registration can leave an isolated
+worktree that requires manual removal.
 
 ## Data written
 
@@ -110,6 +123,7 @@ directory when Git cannot resolve a root.
   state/
     .gitignore         Ignores generated state
     active-plan.json   Active plan and its base revision
+    best-of.json       Active best-of run and candidate worktree registry
     gate.json          Test fingerprints, block counts, and warning history
     tdd.json           Timestamp of the most recent recorded failing test
     failures.jsonl     Local test, replay, mutation, and scope journal

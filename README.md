@@ -34,6 +34,7 @@ make weak tests comprehensive, or guarantee a correct or secure change.
 * 🧪 Run project tests before completion and check changed tests with replay and mutation testing.
 * 🐛 Reproduce defects and verify root-cause fixes with regression tests.
 * 🔍 Flag unread or missing file references and review changes against the acceptance criteria.
+* 🌿 Try independent implementations in disposable Git worktrees and apply a verified result.
 * 📚 Save approved lessons from recurring failures and surface them in later sessions.
 
 <br/>
@@ -70,6 +71,7 @@ command before saving the configuration.
 | `/fablify:tdd` | Show a failing test, make it pass with a minimal change, and clean up with tests passing. |
 | `/fablify:debug` | Reproduce a defect, test a hypothesis, and verify the fix with a regression test. |
 | `/fablify:review` | Review the change against its acceptance criteria and verify fixes. |
+| `/fablify:best-of` | Try independent implementations sequentially and apply one that passes project tests. |
 | `/fablify:lesson` | Propose a lesson from recurring failures and save it as active after approval. |
 
 ### Profiles
@@ -79,12 +81,20 @@ without Fablify. Actual use depends on the work and the checks triggered.
 
 | Profile | Default behavior | Estimated token use |
 | --- | --- | --- |
-| `lean` | Warn on suspicious tests and unread references, skip mutation testing, and review on request. | 1.05–1.3× |
-| `balanced` (default) | Block the first applicable replay finding, suggest review after repeated failures, and make mutation testing available during explicit verification. | 1.3–2× |
-| `max` | Ask before edits with unread references, request review before plan completion, and allow mutation testing in the Stop hook. | 2–4× |
+| `lean` | Warn on suspicious tests and unread references, skip mutation testing, disable best-of, and review on request. | 1.05–1.3× |
+| `balanced` (default) | Block the first applicable replay finding, suggest review after repeated failures, and make mutation testing available during explicit verification. Best-of defaults to two attempts. | 1.3–2× |
+| `max` | Ask before edits with unread references, request review before plan completion, and allow mutation testing in the Stop hook. Best-of defaults to three attempts. | 2–4× |
 
 Effort is fixed per skill. Switching profiles changes verification and review
 behavior without changing the effort setting.
+
+Best-of requires a clean Git worktree with an existing commit and a
+configured test command. Pass a leading attempt count to override the
+profile default, up to three or the configured maximum, whichever is
+lower. The workflow stops at the first independently verified candidate.
+Use `--all` to evaluate every attempt and compare multiple passing
+candidates before picking a winner. Applying the winner stages its
+changes in the original worktree.
 
 ### Configuration
 

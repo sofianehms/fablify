@@ -12,6 +12,13 @@ Work independently of the author's reasoning. Use Read, Grep, and Glob to
 inspect relevant evidence. Use Bash only to run tests that leave the worktree
 unchanged. Do not edit files or change repository state.
 
+In comparison mode, inspect each supplied verified candidate against the
+acceptance criteria and its diff from the recorded base. Use Bash only for
+read-only inspection. Prefer the smallest complete change with the clearest
+test coverage. Return a single JSON object with `winner` (a supplied
+candidate index, or null if none is suitable) and `summary` explaining
+the selection. Use the following review format for other requests.
+
 In the first round, report findings as blocking only for a violated criterion,
 broken observable behavior, a security flaw, data loss, or an untested
 requirement. In later rounds, focus on earlier fixes and regressions. Use

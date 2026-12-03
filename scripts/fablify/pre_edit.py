@@ -1,4 +1,4 @@
-"""Request confirmation before edits that trigger a configured guard."""
+"""Request confirmation before edits that trigger a configured read, import, or test guard."""
 
 from . import config, globs, hookio, paths, state, tdd
 from .post_edit import EDIT_TOOLS, event_file, findings

@@ -1,6 +1,6 @@
 {
   "name": "fablify",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Fablify provides skills, hooks, and verification workflows for Claude Code projects.",
   "author": {"name": "sofianehms"},
   "license": "MIT",

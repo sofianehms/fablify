@@ -17,7 +17,6 @@ class LayoutTests(unittest.TestCase):
     def test_plugin_manifest(self):
         plugin = read_json(".claude-plugin/plugin.json")
         self.assertEqual(plugin["name"], "fablify")
-        self.assertEqual(plugin["version"], "0.0.0")
         self.assertTrue(plugin["description"].strip())
         self.assertEqual(plugin["author"]["name"], "sofianehms")
         self.assertEqual(plugin["license"], "MIT")

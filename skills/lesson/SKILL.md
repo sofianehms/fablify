@@ -2,6 +2,7 @@
 name: lesson
 description: Propose one project lesson from recurring failures and ask the user to approve it.
 disable-model-invocation: true
+effort: low
 ---
 # Lesson
 

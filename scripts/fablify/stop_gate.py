@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
@@ -22,7 +23,7 @@ def _no_repository(cwd, session_id):
     if session_id:
         notice = state.session_dir(cwd, session_id) / "stop_gate_no_git.json"
         with state.locked(notice):
-            if state.read_json(notice, False):
+            if state.read_project_json(cwd, notice, False):
                 return None
             state.write_json(notice, True)
     return _warning("Stop gate needs a git repository")
@@ -87,7 +88,7 @@ def _mutation_warning(root, config, base, deadline):
 def _verify(root, path, config, active, started):
     command = config["test_cmd"]
     settings = config["stop_gate"]
-    gate = state.read_json(path, {})
+    gate = state.read_project_json(root, path, {})
     if not active and gate.get("consecutive_blocks", 0):
         gate["consecutive_blocks"] = 0
         state.write_json(path, gate)
@@ -110,8 +111,9 @@ def _verify(root, path, config, active, started):
         return _warning(f"Stop gate test command timed out after {settings['timeout_s']} s.")
     if result.missing:
         return _warning("Stop gate test command not found.")
+    recorded_at = datetime.now(timezone.utc).isoformat()
     if result.code != 0:
-        gate.update(last_red_fp=fingerprint, consecutive_blocks=blocks + 1)
+        gate.update(last_red_fp=fingerprint, last_red=recorded_at, consecutive_blocks=blocks + 1)
         state.write_json(path, gate)
         try:
             files = gitutil.changed_files(root, gate.get("last_green_head") or revision)
@@ -120,7 +122,10 @@ def _verify(root, path, config, active, started):
             files = []
         journal.record(root, "red_gate", files)
         output = proc.fence(proc.excerpt(result.output).removesuffix("\n"), "test output")
-        return {"decision": "block", "reason": f"`{command}` exited with code {result.code}.\n{output}"}
+        reason = f"`{command}` exited with code {result.code}.\n{output}"
+        if blocks == 1 and config["review"]["auto"] == "on_repeated_red":
+            reason += "\nConsider running /fablify:review."
+        return {"decision": "block", "reason": reason}
 
     gate.pop("can_fail_warning", None)
     response = None
@@ -140,7 +145,7 @@ def _verify(root, path, config, active, started):
                     previous = response.get("systemMessage")
                     response["systemMessage"] = f"{previous}\n{warning}" if previous else warning
     blocked = response and response.get("decision") == "block"
-    gate.update(last_green_fp=fingerprint, last_green_head=revision,
+    gate.update(last_green_fp=fingerprint, last_green_head=revision, last_green=recorded_at,
                 consecutive_blocks=blocks + 1 if blocked else 0)
     state.write_json(path, gate)
     return response
@@ -162,7 +167,7 @@ def _require_proof(root, cwd, event):
 
     path = state.state_dir(root) / "gate.json"
     with state.locked(path):
-        gate = state.read_json(path, {})
+        gate = state.read_project_json(root, path, {})
         # A fresh Stop starts a new attempt sequence.
         gate["consecutive_blocks"] = 1
         state.write_json(path, gate)
@@ -195,7 +200,7 @@ def _scope_warning(root, config):
     fingerprint = hashlib.sha256(json.dumps(files).encode("ascii")).hexdigest()
     path = state.state_dir(root) / "gate.json"
     with state.locked(path):
-        gate = state.read_json(path, {})
+        gate = state.read_project_json(root, path, {})
         seen = gate.setdefault("scope_seen", [])
         if fingerprint in seen:
             return None

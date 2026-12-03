@@ -12,7 +12,7 @@ import stat
 from typing import Any, Iterator
 from uuid import uuid4
 
-from .paths import fablify_dir, read_text
+from .paths import fablify_dir, open_project_text, read_text
 
 
 LOG_LIMIT = 1024 * 1024
@@ -101,6 +101,15 @@ def read_json(path: str | os.PathLike, default: Any = None) -> Any:
     """Read a JSON snapshot, returning default when the file is absent."""
     try:
         return json.loads(read_text(path))
+    except FileNotFoundError:
+        return default
+
+
+def read_project_json(root: str | os.PathLike, path: Path, default: Any = None) -> Any:
+    """Read a regular project snapshot, returning default when absent."""
+    try:
+        with open_project_text(root, path) as stream:
+            return json.load(stream)
     except FileNotFoundError:
         return default
 

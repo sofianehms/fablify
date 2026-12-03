@@ -2,6 +2,7 @@
 name: brainstorm
 description: Clarify the goal, constraints, acceptance criteria, and exclusions before writing a plan.
 allowed-tools: Read, Grep, Glob
+effort: medium
 ---
 # Brainstorm
 

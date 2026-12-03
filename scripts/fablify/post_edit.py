@@ -4,7 +4,7 @@ from os.path import relpath
 import re
 import shlex
 
-from . import config, hookio, paths, proc, refs, state
+from . import config, hookio, paths, proc, refs, state, symbols
 
 
 EDIT_TOOLS = {"Edit", "Write", "MultiEdit"}
@@ -49,6 +49,15 @@ def findings(event, root, path, session, reads):
             flagged.add(pair)
             if len(messages) == 10:
                 break
+        if len(messages) < 10:
+            for reference, reason in symbols.import_findings(path, text, root):
+                pair = str(path), "import", reference
+                if pair in flagged:
+                    continue
+                messages.append(f"{reference}: {reason}")
+                flagged.add(pair)
+                if len(messages) == 10:
+                    break
         if len(messages) == 10:
             break
     if messages:

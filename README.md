@@ -7,10 +7,12 @@
 
 <br/>
 
-Fablify is a Claude Code plugin for developers who want verifiable plans,
-test evidence, and review before a change is called complete. It can catch
-some workflow and test failures, but it cannot fix incorrect requirements,
-make weak tests comprehensive, or guarantee a correct or secure change.
+Fablify is a Claude Code plugin that aims to bring Opus closer to Fable. It
+does so by integrating some of Fable's working mechanics into Opus sessions:
+verifiable plans, test evidence, independent review, and memory of past
+failures before a change is called complete. It can catch some workflow and
+test failures, but it cannot fix incorrect requirements, make weak tests
+comprehensive, or guarantee a correct or secure change.
 
 <br/>
 
@@ -20,6 +22,7 @@ make weak tests comprehensive, or guarantee a correct or secure change.
 * **[✨ Features](#-features)**
 * **[🛠️ Install](#️-install)**
 * **[🚀 Run](#-run)**
+* **[📊 Benchmark](#-benchmark)**
 * **[🧪 Develop](#-develop)**
 * **[🤝 Contribute](#-contribute)**
 * **[🔒 Security](#-security)**
@@ -133,6 +136,14 @@ Enter this command in Claude Code.
 
 Project data stays in `.fablify/`. Save any plans or lessons you want to keep
 before removing that directory.
+
+<br/>
+
+## 📊 Benchmark
+
+Coming soon. A benchmark will measure how much Fablify closes the gap between
+Opus and Fable on observable errors, along with its token cost. No results are
+published yet, and the token ranges above remain unmeasured estimates.
 
 <br/>
 

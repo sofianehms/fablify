@@ -7,6 +7,13 @@ from tests.helpers.hookrun import ROOT, registered_hooks
 
 
 class WhatItRunsTests(unittest.TestCase):
+    def test_document_has_required_sections(self):
+        document = (ROOT / "docs/WHAT-IT-RUNS.md").read_text(encoding="utf-8")
+        headings = document.splitlines()
+        for section in ("Profiles", "Data written", "Uninstall"):
+            with self.subTest(section=section):
+                self.assertIn(f"## {section}", headings, f"Missing section: {section}")
+
     def test_document_matches_hook_manifest(self):
         document = (ROOT / "docs/WHAT-IT-RUNS.md").read_text(encoding="utf-8")
         documented = Counter()

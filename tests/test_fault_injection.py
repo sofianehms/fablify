@@ -36,6 +36,11 @@ class FaultInjectionTests(unittest.TestCase):
         if fault == "config":
             # A directory is unreadable as a config file even under a privileged account.
             (repo.root / ".fablify/config.json").mkdir(parents=True)
+        elif fault == "reads":
+            repo.write(".fablify/config.json", json.dumps({
+                "test_cmd": "python3 -c 'pass'",
+                "read_guard": "ask",
+            }))
         elif fault != "transcript":
             repo.configure("python3 -c 'pass'")
         if fault == "gate":
@@ -47,6 +52,10 @@ class FaultInjectionTests(unittest.TestCase):
             with self.subTest(fixture=name):
                 session = payload["session_id"]
                 if fault == "reads":
+                    # Model an existing edit target before injecting the state fault.
+                    if "tool_input" in payload:
+                        target = Path(payload["tool_input"]["file_path"])
+                        repo.write(target.relative_to(repo.root), "before\n")
                     repo.write(f".fablify/state/sessions/{session}/reads.json", "{")
                 if fault == "transcript":
                     payload["transcript_path"] = str(repo.root / "missing.jsonl")
@@ -66,5 +75,5 @@ class FaultInjectionTests(unittest.TestCase):
             log = repo.root / ".fablify/state/errors.log"
             self.assertTrue(log.is_file(), f"{module} did not log the injected fault in the project")
             errors = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
-            self.assertEqual(len(errors), len(fixtures))
-            self.assertTrue(all(error["type"] == "JSONDecodeError" for error in errors))
+            self.assertEqual([error["type"] for error in errors],
+                             ["JSONDecodeError"] * len(fixtures), errors)

@@ -1,5 +1,6 @@
 # Private working documents (local only)
-docs/
+/docs/*
+!/docs/WHAT-IT-RUNS.md
 
 # Python
 __pycache__/
@@ -8,4 +9,5 @@ __pycache__/
 
 # Local results
 results/
+.fablify/state/
 .env

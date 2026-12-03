@@ -1,0 +1,7 @@
+{
+  "profile": "max",
+  "test_cmd": "python3 -m unittest",
+  "stop_gate": {"timeout_s": 9999, "max_blocks": 9},
+  "scope": {"extra_allow": ["docs/**"]},
+  "best_of": {"max_n": 5}
+}

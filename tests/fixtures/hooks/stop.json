@@ -1,0 +1,6 @@
+{
+  "session_id": "example-session",
+  "cwd": "/example/project",
+  "hook_event_name": "Stop",
+  "stop_hook_active": false
+}

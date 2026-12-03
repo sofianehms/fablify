@@ -12,6 +12,7 @@ class EffortTests(unittest.TestCase):
     def test_skill_effort(self):
         for skill, effort in (
             ("plan", "high"),
+            ("debug", "high"),
             ("brainstorm", "medium"),
             ("execute", "medium"),
             ("tdd", "medium"),
@@ -27,8 +28,10 @@ class EffortTests(unittest.TestCase):
 
     def test_agent_effort_and_reviewer_default(self):
         arbiter, _ = metadata("agents/arbiter.md")
+        implementer, _ = metadata("agents/implementer.md")
         reviewer, _ = metadata("agents/reviewer.md")
         self.assertEqual(arbiter.get("effort"), "high")
+        self.assertEqual(implementer.get("effort"), "medium")
         self.assertNotIn("effort", reviewer)
         self.assertEqual(reviewer.get("model"), "sonnet")
 

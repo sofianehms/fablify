@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
@@ -110,8 +111,9 @@ def _verify(root, path, config, active, started):
         return _warning(f"Stop gate test command timed out after {settings['timeout_s']} s.")
     if result.missing:
         return _warning("Stop gate test command not found.")
+    recorded_at = datetime.now(timezone.utc).isoformat()
     if result.code != 0:
-        gate.update(last_red_fp=fingerprint, consecutive_blocks=blocks + 1)
+        gate.update(last_red_fp=fingerprint, last_red=recorded_at, consecutive_blocks=blocks + 1)
         state.write_json(path, gate)
         try:
             files = gitutil.changed_files(root, gate.get("last_green_head") or revision)
@@ -140,7 +142,7 @@ def _verify(root, path, config, active, started):
                     previous = response.get("systemMessage")
                     response["systemMessage"] = f"{previous}\n{warning}" if previous else warning
     blocked = response and response.get("decision") == "block"
-    gate.update(last_green_fp=fingerprint, last_green_head=revision,
+    gate.update(last_green_fp=fingerprint, last_green_head=revision, last_green=recorded_at,
                 consecutive_blocks=blocks + 1 if blocked else 0)
     state.write_json(path, gate)
     return response

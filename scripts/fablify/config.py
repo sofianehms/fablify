@@ -83,15 +83,15 @@ def _select_profile(overrides, warnings):
     if "profile" in overrides:
         profile = overrides.pop("profile")
         if isinstance(profile, str) and profile in _PROFILES:
-            return profile
+            return profile, "config"
         warnings.append("Invalid value for profile in .fablify/config.json")
 
     profile = plugin_option("profile")
     if profile in _PROFILES:
-        return profile
+        return profile, "plugin_option"
     if profile is not None:
         warnings.append("Invalid plugin option for profile")
-    return "balanced"
+    return "balanced", "default"
 
 
 def _valid_value(value, default, key):
@@ -136,9 +136,15 @@ def _apply_caps(config):
 
 def load_config(root):
     """Return the effective configuration and any warnings."""
+    config, warnings, _ = load_config_with_source(root)
+    return config, warnings
+
+
+def load_config_with_source(root):
+    """Return the effective configuration, warnings, and profile source."""
     warnings = []
     overrides = _read_overrides(root, warnings)
-    profile = _select_profile(overrides, warnings)
+    profile, source = _select_profile(overrides, warnings)
     config = deepcopy(_COMMON)
     config["profile"] = profile
     for key, value in _PROFILES[profile].items():
@@ -148,7 +154,7 @@ def load_config(root):
             config[key] = value
     _merge(config, overrides, warnings)
     _apply_caps(config)
-    return config, warnings
+    return config, warnings, source
 
 
 def main(argv):

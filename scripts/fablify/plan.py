@@ -103,7 +103,8 @@ def _plan_path(root, slug):
     return path
 
 
-def _current(plan: Plan) -> Step | None:
+def current_step(plan: Plan) -> Step | None:
+    """Return the first unchecked step."""
     return next((step for step in plan.steps if not step.checked), None)
 
 
@@ -121,7 +122,7 @@ def _truncate(value, limit):
 
 
 def _summary(plan: Plan, limit: int) -> str:
-    current = _current(plan)
+    current = current_step(plan)
     step_label = f"Current step: {current.id}: " if current else "Current step: "
     step = current.description if current else "Done"
     layout = "Goal: {}\n" + step_label + "{}"
@@ -189,7 +190,7 @@ def _dispatch(args):
             raise ValueError("No active plan")
         return {"summary": summary}
     _, _, plan = _active_plan(root, active_path)
-    current = _current(plan)
+    current = current_step(plan)
     if current is None:
         return {"status": "done"}
     return {"status": "active", "step": {

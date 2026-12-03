@@ -225,6 +225,15 @@ def _python_findings(path, text, root):
             None if has_environment else _declared_dependencies(root)
         )
 
+    def missing_package(top):
+        if top in STDLIB:
+            return False
+        installed, distributions, has_environment, declared = package_status()
+        if top in installed or (not has_environment and declared is None):
+            return False
+        normalized = _normalize(top)
+        return normalized not in distributions and (has_environment or normalized not in declared)
+
     for node in refs.python_import_nodes(text):
         if isinstance(node, ast.ImportFrom):
             imports = (node.module or "",)
@@ -233,6 +242,9 @@ def _python_findings(path, text, root):
             imports = (alias.name for alias in node.names)
             level = 0
         for name in imports:
+            top = name.split(".", 1)[0]
+            if isinstance(node, ast.Import) and not missing_package(top):
+                continue
             module = local_module(path, root, name, level)
             if module is not None and module.is_relative_to(root) and isinstance(node, ast.ImportFrom):
                 names = module_names(root, module)
@@ -241,15 +253,8 @@ def _python_findings(path, text, root):
                         if alias.name != "*" and alias.name not in names:
                             reference = f"{module.relative_to(root)}:{alias.name}"
                             yield reference, "symbol not found (invented?)"
-            elif not level and module is None:
-                top = name.split(".", 1)[0]
-                if top in STDLIB:
-                    continue
-                installed, distributions, has_environment, declared = package_status()
-                if top in installed or _normalize(top) in distributions:
-                    continue
-                if has_environment or (declared is not None and _normalize(top) not in declared):
-                    yield top, "Python package not installed?"
+            elif not level and module is None and missing_package(top):
+                yield top, "Python package not installed?"
 
 
 _JS_PACKAGE = re.compile(r"(?:@[\w.-]+/)?[\w.-]+(?=/|$)")

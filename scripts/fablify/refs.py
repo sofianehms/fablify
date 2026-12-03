@@ -46,7 +46,7 @@ def _import_nodes(tree):
 
 
 def python_candidates(file_path, root, name, level):
-    module = Path(*name.split(".")) if name else Path()
+    module = name.replace(".", "/")
     if level:
         base = file_path.parent
         for _ in range(level - 1):
@@ -55,10 +55,11 @@ def python_candidates(file_path, root, name, level):
     else:
         bases = (root, file_path.parent, root / "src")
     for base in bases:
-        path = base / module
         if name:
-            yield path.with_suffix(".py")
-        yield path / "__init__.py"
+            yield base / f"{module}.py"
+            yield base / f"{module}/__init__.py"
+        else:
+            yield base / "__init__.py"
 
 
 def js_import_paths(text):

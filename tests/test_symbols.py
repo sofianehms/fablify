@@ -81,6 +81,13 @@ test = ["test-tool"]
             "import source_pkg, some_package, extra, test_tool, other_package, unrelated"
         ), [("unrelated", "Python package not installed?")])
 
+    def test_plain_import_keeps_local_lookup_when_package_is_missing(self):
+        self.repo.write("requirements.txt", "declared-package\n")
+        self.repo.write("pkg/sibling.py", "")
+        self.assertEqual(self.findings("import declared_package, sibling, missing"), [
+            ("missing", "Python package not installed?"),
+        ])
+
     def test_warn_and_ask_deduplicate_import_findings(self):
         self.repo.write("pkg/calc.py", "answer = 42\n")
         for hook, mode in (("post_edit", "warn"), ("pre_edit", "ask")):

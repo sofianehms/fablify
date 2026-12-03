@@ -154,6 +154,9 @@ def load_config_with_source(root):
 
 def main(argv):
     """Print the effective configuration for the current project."""
+    if argv in (["show", "-h"], ["show", "--help"]):
+        print("usage: fablify-run config show\n\nPrint the effective project configuration as JSON.")
+        return
     if argv != ["show"]:
         raise ValueError("Usage: fablify-run config show")
     config, warnings = load_config(project_root(Path.cwd()))

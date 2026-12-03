@@ -5,20 +5,27 @@
 ![Dependencies](https://img.shields.io/badge/Dependencies-none-2ea44f)
 ![CI](https://img.shields.io/badge/CI-GitHub%20Actions-fa8925)
 
-<br/>
 
-Fablify is a Claude Code plugin that aims to bring Opus closer to Fable. It
-does so by integrating some of Fable's working mechanics into Opus sessions:
-verifiable plans, test evidence, independent review, and memory of past
-failures before a change is called complete. It can catch some workflow and
-test failures, but it cannot fix incorrect requirements, make weak tests
-comprehensive, or guarantee a correct or secure change.
+## ***Bring Opus closer to Fable.***
+
+Fablify is a Claude Code plugin that brings some of Fable's working habits to Opus: **plan before editing, prove the change with tests, get an independent review, and remember past failures.** The goal: fewer "done" claims without evidence.
+
+> **Try asking** · "/fablify:debug the crash when the config file is empty." Fablify reproduces it, tests a hypothesis, fixes the root cause and keeps a regression test.
+>
+> *Example for a project with a configured test command.*
+
+[**Install Fablify ↓**](#️-install) · [See the commands](#-run) · [Benchmark (coming soon)](#-benchmark)
+
+It can catch some workflow and test failures, but it cannot fix incorrect
+requirements, make weak tests comprehensive, or guarantee a correct or
+secure change.
 
 <br/>
 
 ## 📋 Summary
 
 * **[📋 Summary](#-summary)**
+* **[💡 Why Fablify](#-why-fablify)**
 * **[✨ Features](#-features)**
 * **[🛠️ Install](#️-install)**
 * **[🚀 Run](#-run)**
@@ -28,6 +35,29 @@ comprehensive, or guarantee a correct or secure change.
 * **[🔒 Security](#-security)**
 * **[🙏 Credits](#-credits)**
 * **[📄 License](#-license)**
+
+<br/>
+
+## 💡 Why Fablify
+
+Claude Code can finish a change that looks right and still skip a test, edit a file it never read, or repeat a mistake from last week. Fablify adds the checks that catch these failures before you do.
+
+* 🎯 **Evidence, not claims.** A Stop gate checks that tests ran before a change is called complete.
+* 🔍 **Tests that are actually tested.** Replay and mutation testing flag tests that cannot fail.
+* 🧠 **Lessons that stick.** Approved lessons from recurring failures come back in later sessions.
+* 🎚️ **You pick the cost.** `lean`, `balanced` and `max` profiles trade verification depth for tokens.
+* 📦 **Nothing to install but the plugin.** Standard-library Python only, no dependencies.
+
+```mermaid
+flowchart LR
+    A[Brainstorm] --> B[Plan with acceptance criteria]
+    B --> C[Execute and verify each step]
+    C --> D{Tests and review pass?}
+    D -- yes --> E[Done, with evidence]
+    D -- no --> F[Debug the root cause]
+    F --> C
+    E --> G[Save approved lessons]
+```
 
 <br/>
 

@@ -1,4 +1,4 @@
-# 🧰 Fablify
+# ⚡ Fablify
 
 ![Release](https://img.shields.io/badge/Release-0.1.0-blueviolet)
 ![Language](https://img.shields.io/badge/Language-Python-1d50de)
@@ -211,7 +211,11 @@ installation precautions and private vulnerability reporting.
 
 <br/>
 
+<a id="credits"></a>
+
 ## 🙏 Credits
+
+* **[Sofiane Hoummass](https://www.github.com/sofianehms)**: creator of the project.
 
 * [Superpowers](https://github.com/obra/superpowers) inspired the planning and TDD workflows.
 * [SuperClaude](https://github.com/superclaude-org) inspired command-based workflows.

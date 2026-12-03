@@ -1,6 +1,7 @@
 ---
 name: tdd
 description: Demonstrate a failing test, make it pass with a minimal change, and clean up with green tests.
+effort: medium
 ---
 # Test-driven development
 

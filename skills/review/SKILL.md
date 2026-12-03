@@ -1,9 +1,12 @@
 ---
 name: review
 description: Review the current change against its acceptance criteria, verify fixes, and arbitrate unresolved findings.
-disable-model-invocation: true
+effort: medium
 ---
 # Review
+
+Begin the review only when requested by the user or invoked by
+`/fablify:execute` for `before_plan_end`.
 
 Run from the project root. If the runner is not on PATH, invoke
 `scripts/fablify-run` from the plugin installation by its absolute path.
@@ -20,9 +23,12 @@ throughout the review.
 
 - **review** or **rereview**. Prepare a fresh `git diff <base>` and run
   `fablify-run scope check`. Include relevant untracked files, which the diff
-  omits. Launch the reviewer in a fresh context with the diff, relevant files,
-  acceptance criteria, and scope output. Omit the author's reasoning. For
-  rereview, also supply `fablify-run review_state history <slug>` and ask the
+  omits. Run `fablify-run config show` and read `config.review.model` from
+  its JSON output. Launch the Agent tool with `subagent_type: fablify:reviewer`,
+  passing the configured value as its `model` argument. Use a fresh context
+  with the diff, relevant files, acceptance criteria, and scope output. Omit
+  the author's reasoning. For rereview, also supply
+  `fablify-run review_state history <slug>` and ask the
   reviewer to verify earlier fixes and regressions. Use `regression_of` to cite
   the earlier finding when a fix fails or introduces a regression. Raise new
   blockers only for criterion violations, security, or data loss. Save the raw

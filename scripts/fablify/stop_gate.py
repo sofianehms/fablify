@@ -122,7 +122,10 @@ def _verify(root, path, config, active, started):
             files = []
         journal.record(root, "red_gate", files)
         output = proc.fence(proc.excerpt(result.output).removesuffix("\n"), "test output")
-        return {"decision": "block", "reason": f"`{command}` exited with code {result.code}.\n{output}"}
+        reason = f"`{command}` exited with code {result.code}.\n{output}"
+        if blocks == 1 and config["review"]["auto"] == "on_repeated_red":
+            reason += "\nConsider running /fablify:review."
+        return {"decision": "block", "reason": reason}
 
     gate.pop("can_fail_warning", None)
     response = None

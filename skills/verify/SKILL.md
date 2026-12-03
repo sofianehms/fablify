@@ -1,6 +1,7 @@
 ---
 name: verify
 description: Run the project tests and look for suspect tests and surviving mutants.
+effort: medium
 ---
 # Verify the project
 

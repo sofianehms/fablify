@@ -1,6 +1,6 @@
 # 🧰 Fablify
 
-![Release](https://img.shields.io/badge/Release-0.0.0-blueviolet)
+![Release](https://img.shields.io/badge/Release-0.1.0-blueviolet)
 ![Language](https://img.shields.io/badge/Language-Python-1d50de)
 ![Dependencies](https://img.shields.io/badge/Dependencies-none-2ea44f)
 ![CI](https://img.shields.io/badge/CI-GitHub%20Actions-fa8925)

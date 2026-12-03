@@ -50,13 +50,28 @@ temporary checkouts and Git worktree registrations on cleanup.
 
 | Event | Matcher | Command | Timeout | Reads | Writes | Runs | Can block? |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `PostToolUse` | `Read\|Edit\|Write\|MultiEdit` | `"${CLAUDE_PLUGIN_ROOT}/scripts/fablify-run" post_edit` | 30 | Event file paths and added text, referenced path existence, session read and finding state, and project configuration for edits | Session `reads.json`, its lock, and `flagged.json` under `.fablify/state/sessions/` | Git to locate the project root and the configured lint command after an edit | No |
+| `PostToolUse` | `Read\|Edit\|Write\|MultiEdit` | `"${CLAUDE_PLUGIN_ROOT}/scripts/fablify-run" post_edit` | 30 | Event file paths and added text, referenced path existence, static import checks, session read and finding state, and project configuration for edits | Session `reads.json`, its lock, and `flagged.json` under `.fablify/state/sessions/` | Git to locate the project root and the configured lint command after an edit | No |
 
 ## Pre-edit confirmation
 
 | Event | Matcher | Command | Timeout | Reads | Writes | Runs | Can block? |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `PreToolUse` | `Edit\|Write\|MultiEdit` | `"${CLAUDE_PLUGIN_ROOT}/scripts/fablify-run" pre_edit` | 10 | Project configuration, project `.fablify/state/tdd.json` for non-test edits in strict TDD mode, and, in ask mode, event file paths and added text, referenced path existence, and session read and finding state | Session `reads.json.lock` and `flagged.json` under `.fablify/state/sessions/` in ask mode | Git to locate the project root | Can pause an edit for read-before confirmation in ask mode or when strict TDD mode has no recent failing test |
+| `PreToolUse` | `Edit\|Write\|MultiEdit` | `"${CLAUDE_PLUGIN_ROOT}/scripts/fablify-run" pre_edit` | 10 | Project configuration, project `.fablify/state/tdd.json` for non-test edits in strict TDD mode, and, in ask mode, event file paths and added text, referenced path existence, static import checks, and session read and finding state | Session `reads.json.lock` and `flagged.json` under `.fablify/state/sessions/` in ask mode | Git to locate the project root | Can pause an edit for read-before confirmation in ask mode or when strict TDD mode has no recent failing test |
+
+Both edit hooks check added imports when the read guard is active. They read
+local Python module source to check declared names and inspect project paths
+and dependency manifests to check package names. Python package checks use
+the standard library, the project root and `src/`, and site-packages in
+`.venv/` or `venv/`. Without either environment, the hooks warn about unknown
+Python packages only when the project has a readable `pyproject.toml` or
+`requirements*.txt`. JavaScript and TypeScript checks use Node built-ins and
+look for the package under `node_modules/` from the edited file up to the
+project root.
+
+The checks parse Python source and inspect filesystem entries without executing
+imported code. Findings share the read guard's ten-finding limit and session
+deduplication. Symbols inside third-party Python packages and package versions
+are outside the scope of these checks.
 
 ## Profiles
 

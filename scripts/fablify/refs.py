@@ -12,16 +12,17 @@ from urllib.parse import unquote, urlsplit
 from .paths import is_sensitive
 
 
-_JS_EXTENSIONS = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".json")
+JS_SOURCE_EXTENSIONS = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs")
+_JS_EXTENSIONS = (*JS_SOURCE_EXTENSIONS, ".json")
 _JS_IMPORT = re.compile(
     r"""(?<![\w$.])(?:import\s*(?:\(\s*|(?:[\w$*,{}\s]*?(?<![\w$])from\s*)?)|require\s*\(\s*)"""
-    r"""(?P<quote>['"])(?P<path>\.{1,2}/[^'"\r\n]+)(?P=quote)"""
+    r"""(?P<quote>['"])(?P<path>[^'"\r\n]+)(?P=quote)"""
     r"""|//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`"""
 )
 _MD_LINK = re.compile(r"""(?<!!)\[[^\]\n]*\]\(\s*(?:<([^>\n]+)>|([^\s)]+))""")
 
 
-def _python_imports(text):
+def python_import_nodes(text):
     source = dedent(text)
     try:
         tree = ast.parse(source)
@@ -31,44 +32,54 @@ def _python_imports(text):
             line = line.lstrip()
             if re.match(r"(?:from|import)\s", line):
                 try:
-                    yield from _import_names(ast.parse(line))
+                    yield from _import_nodes(ast.parse(line))
                 except SyntaxError:
                     continue
     else:
-        yield from _import_names(tree)
+        yield from _import_nodes(tree)
 
 
-def _import_names(tree):
+def _import_nodes(tree):
     for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for name in node.names:
-                yield name.name, 0
-        elif isinstance(node, ast.ImportFrom):
-            yield node.module or "", node.level
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            yield node
+
+
+def python_candidates(file_path, root, name, level):
+    module = Path(*name.split(".")) if name else Path()
+    if level:
+        base = file_path.parent
+        for _ in range(level - 1):
+            base = base.parent
+        bases = (base,)
+    else:
+        bases = (root, file_path.parent, root / "src")
+    for base in bases:
+        path = base / module
+        if name:
+            yield path.with_suffix(".py")
+        yield path / "__init__.py"
+
+
+def js_import_paths(text):
+    for match in _JS_IMPORT.finditer(text):
+        if match["path"]:
+            yield match["path"]
 
 
 def _candidates(file_path, text, root):
     if file_path.suffix == ".py":
-        for name, level in _python_imports(text):
-            module = Path(*name.split(".")) if name else Path()
-            if level:
-                base = file_path.parent
-                for _ in range(level - 1):
-                    base = base.parent
-                bases = (base,)
+        for node in python_import_nodes(text):
+            if isinstance(node, ast.ImportFrom):
+                candidates = python_candidates(file_path, root, node.module or "", node.level)
+                yield list(candidates), bool(node.level)
             else:
-                bases = (root, file_path.parent, root / "src")
-            candidates = []
-            for base in bases:
-                path = base / module
-                if name:
-                    candidates.append(path.with_suffix(".py"))
-                candidates.append(path / "__init__.py")
-            yield candidates, bool(level)
-    elif file_path.suffix in _JS_EXTENSIONS[:-1]:
-        for match in _JS_IMPORT.finditer(text):
-            if match["path"]:
-                path = file_path.parent / match["path"]
+                for alias in node.names:
+                    yield list(python_candidates(file_path, root, alias.name, 0)), False
+    elif file_path.suffix in JS_SOURCE_EXTENSIONS:
+        for name in js_import_paths(text):
+            if name.startswith(("./", "../")):
+                path = file_path.parent / name
                 candidates = [path]
                 candidates.extend(Path(f"{path}{ext}") for ext in _JS_EXTENSIONS)
                 candidates.extend(path / f"index{ext}" for ext in _JS_EXTENSIONS)
@@ -91,14 +102,15 @@ def local_refs(file_path, text, root):
     seen = set()
 
     @lru_cache(maxsize=None)
-    def inspect(path):
-        if is_sensitive(path):
+    def inspect(path, relative):
+        exists = path.is_file()
+        if (relative or exists) and is_sensitive(path):
             return True, False
-        return False, path.is_file()
+        return False, exists
 
     for candidates, relative in _candidates(file_path, text, root):
         for path in candidates:
-            sensitive, exists = inspect(path)
+            sensitive, exists = inspect(path, relative)
             if sensitive:
                 break
             if exists:

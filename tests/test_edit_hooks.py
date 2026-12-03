@@ -42,7 +42,7 @@ class EditHookTests(unittest.TestCase):
                       json.loads(run.stdout)["hookSpecificOutput"]["additionalContext"])
 
     def test_unread_then_read_and_session_isolation(self):
-        self.repo.write("pkg/helpers.py", "")
+        self.repo.write("pkg/helpers.py", "x = 1\n")
         event = self.event("post_edit", new_string="from .helpers import x")
         self.assertIn("pkg/helpers.py: used but not read in this session", self.context(event))
         self.assertEqual(self.context(event), "")
@@ -68,7 +68,7 @@ class EditHookTests(unittest.TestCase):
         self.assertEqual(self.context(event), "")
 
     def test_ask_form_and_post_lint(self):
-        self.repo.write("pkg/helpers.py", "")
+        self.repo.write("pkg/helpers.py", "x = 1\n")
         self.lint("import sys; print(sys.argv[1] + ': lint issue'); sys.exit(1)")
         settings = self.repo.root / ".fablify/config.json"
         self.configure(**json.loads(settings.read_text()), read_guard="ask")

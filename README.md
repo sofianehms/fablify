@@ -32,6 +32,7 @@ make weak tests comprehensive, or guarantee a correct or secure change.
 
 * 📝 Turn an agreed scope into a plan with acceptance criteria and verifiable steps.
 * 🧪 Run project tests before completion and check changed tests with replay and mutation testing.
+* 🐛 Reproduce defects and verify root-cause fixes with regression tests.
 * 🔍 Flag unread or missing file references and review changes against the acceptance criteria.
 * 📚 Save approved lessons from recurring failures and surface them in later sessions.
 
@@ -67,6 +68,7 @@ command before saving the configuration.
 | `/fablify:plan` | Write a plan with acceptance criteria and short, verifiable steps. |
 | `/fablify:execute` | Carry out the active plan and record progress after verification. |
 | `/fablify:tdd` | Show a failing test, make it pass with a minimal change, and clean up with tests passing. |
+| `/fablify:debug` | Reproduce a defect, test a hypothesis, and verify the fix with a regression test. |
 | `/fablify:review` | Review the change against its acceptance criteria and verify fixes. |
 | `/fablify:lesson` | Propose a lesson from recurring failures and save it as active after approval. |
 
@@ -105,6 +107,11 @@ commands unset and keeps the Stop gate enabled with a three-block limit.
 
 The annotations are in the surrounding prose because the file uses strict
 JSON. Use initialization to set and check a project test command.
+
+Set `execute.subagent` to `true` in the project configuration, or request
+delegation when running the plan, to give each step a fresh implementer.
+Steps run in order, and the main context reruns each step's verification
+before marking it complete. The default is `false`.
 
 ### Uninstall
 

@@ -6,6 +6,7 @@ Timeouts are in seconds. A dash in the Matcher column means the hook runs for
 every occurrence of the event. Hooks read a JSON event from standard input
 and return any response as JSON on standard output. Any hook can record failures in
 `.fablify/state/errors.log`, with a lock file and a rotated log.
+Handled hook errors return a nonblocking warning by default.
 
 ## Session start
 

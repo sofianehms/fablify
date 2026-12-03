@@ -48,7 +48,7 @@ def is_dirty(root):
 
 def toplevel(cwd):
     """Return the worktree root if Git can resolve it."""
-    result = _git(cwd, "rev-parse", "--show-toplevel", timeout_s=0.25)
+    result = _git(cwd, "rev-parse", "--show-toplevel", timeout_s=1)
     if not result.timed_out and result.code == 0 and result.output:
         return Path(result.output.removesuffix("\n"))
     return None

@@ -4,9 +4,9 @@ from copy import deepcopy
 import json
 import os
 from pathlib import Path
-import stat
 
-from .paths import fablify_dir, project_root, read_text
+from .paths import fablify_dir, project_root
+from .state import read_project_json
 
 
 _COMMON = {
@@ -64,12 +64,7 @@ def plugin_option(key):
 
 def _read_overrides(root, warnings):
     try:
-        path = fablify_dir(root) / "config.json"
-        if not stat.S_ISREG(path.stat().st_mode):
-            raise OSError("Expected a regular file")
-        overrides = json.loads(read_text(path))
-    except FileNotFoundError:
-        return {}
+        overrides = read_project_json(root, fablify_dir(root) / "config.json", {})
     except (OSError, ValueError, RuntimeError, TypeError):
         warnings.append("Unable to read .fablify/config.json")
         return {}
@@ -83,15 +78,15 @@ def _select_profile(overrides, warnings):
     if "profile" in overrides:
         profile = overrides.pop("profile")
         if isinstance(profile, str) and profile in _PROFILES:
-            return profile
+            return profile, "config"
         warnings.append("Invalid value for profile in .fablify/config.json")
 
     profile = plugin_option("profile")
     if profile in _PROFILES:
-        return profile
+        return profile, "plugin_option"
     if profile is not None:
         warnings.append("Invalid plugin option for profile")
-    return "balanced"
+    return "balanced", "default"
 
 
 def _valid_value(value, default, key):
@@ -136,9 +131,15 @@ def _apply_caps(config):
 
 def load_config(root):
     """Return the effective configuration and any warnings."""
+    config, warnings, _ = load_config_with_source(root)
+    return config, warnings
+
+
+def load_config_with_source(root):
+    """Return the effective configuration, warnings, and profile source."""
     warnings = []
     overrides = _read_overrides(root, warnings)
-    profile = _select_profile(overrides, warnings)
+    profile, source = _select_profile(overrides, warnings)
     config = deepcopy(_COMMON)
     config["profile"] = profile
     for key, value in _PROFILES[profile].items():
@@ -148,7 +149,7 @@ def load_config(root):
             config[key] = value
     _merge(config, overrides, warnings)
     _apply_caps(config)
-    return config, warnings
+    return config, warnings, source
 
 
 def main(argv):

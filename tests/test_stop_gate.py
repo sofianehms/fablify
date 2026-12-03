@@ -94,6 +94,19 @@ class FeatureTests(unittest.TestCase):
         pass
 """)
 
+    def test_stop_rejects_symlinked_gate_snapshot_before_running_tests(self):
+        other = ToyRepo(self)
+        snapshot = '{"consecutive_blocks": 2}'
+        target = other.write("gate.json", snapshot)
+        path = self.repo.root / ".fablify/state/gate.json"
+        path.parent.mkdir(parents=True)
+        path.symlink_to(target)
+
+        self.assertEqual(self.stop(), {"systemMessage": "Fablify: hook failed."})
+        self.assertEqual(self.runs(), 0)
+        self.assertTrue(path.is_symlink())
+        self.assertEqual(target.read_text(), snapshot)
+
     def test_balanced_blocks_suspicious_test_once_then_warns(self):
         self.set_up_replay()
         self.write_suspicious_change()
@@ -195,6 +208,8 @@ class FeatureTests(unittest.TestCase):
         self.assertIn("output line 99", excerpt)
         self.assertNotIn("output line 0\n", excerpt)
         self.assertEqual(self.runs(), 1)
+        gate = json.loads((self.repo.root / ".fablify/state/gate.json").read_text())
+        self.assertRegex(gate["last_red"], r"^\d{4}-\d{2}-\d{2}T.*\+00:00$")
         records = self.failures()
         self.assertEqual(len(records), 1)
         self.assertRegex(records[0]["date"], r"^\d{4}-\d{2}-\d{2}$")
@@ -208,6 +223,7 @@ class FeatureTests(unittest.TestCase):
         self.assertEqual(self.runs(), 1)
         gate = json.loads((self.repo.root / ".fablify/state/gate.json").read_text())
         self.assertEqual(gate["last_green_head"], self.revision)
+        self.assertRegex(gate["last_green"], r"^\d{4}-\d{2}-\d{2}T.*\+00:00$")
         self.assertEqual(gate["consecutive_blocks"], 0)
         self.assertIsNone(self.stop())
         self.assertEqual(self.runs(), 1)

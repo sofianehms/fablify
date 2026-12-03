@@ -65,7 +65,8 @@ def _read_text(root: str | PathLike) -> str:
         return ""
 
 
-def _read(root: str | PathLike) -> list[Lesson]:
+def read_lessons(root: str | PathLike) -> list[Lesson]:
+    """Read the well-formed lessons recorded for the project."""
     return parse(_read_text(root))
 
 
@@ -118,7 +119,7 @@ def _set_status(text: str, identifier: str, status: str) -> str:
 def active(root: str | PathLike, max_chars: int) -> str:
     """Build the capped block from a contiguous newest-first prefix."""
     entries = sorted(
-        (lesson for lesson in _read(root) if lesson.status == "active"),
+        (lesson for lesson in read_lessons(root) if lesson.status == "active"),
         key=lambda lesson: lesson.date, reverse=True,
     )
     sections = ["Project lessons"]
@@ -172,7 +173,7 @@ def main(argv: list[str]) -> None:
     args = parser.parse_args(argv)
     root = project_root(Path.cwd())
     if args.command == "list":
-        print("\n\n".join(lesson.text for lesson in _read(root)))
+        print("\n\n".join(lesson.text for lesson in read_lessons(root)))
     elif args.command == "failures":
         since = date.fromisoformat(args.since)
         if since.isoformat() != args.since:

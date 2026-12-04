@@ -61,7 +61,8 @@ class ReviewStateTests(unittest.TestCase):
         self.assertEqual(warnings, [])
 
     def test_extracts_object_after_bracketed_prose(self):
-        for heading in ("[Review summary]", "[x] checked\n[ ] pending", "See [1] and [note]."):
+        for heading in ("[Review summary]", "[x] checked\n[ ] pending", "See [1] and [note].",
+                        "[2 issues found", "[12 findings reported]"):
             with self.subTest(heading=heading):
                 result, _ = validate(f"{heading}\n{fixture('surrounded')}", [])
                 self.assert_finding(result, "changes_requested", "blocking")
@@ -78,6 +79,7 @@ class ReviewStateTests(unittest.TestCase):
             ('{review: ', "}"),
             ('{"review": ', "}"),
             ('[null, ', ""),
+            ('[2, ', ""),
             ("[", "]"),
         ):
             with self.subTest(prefix=prefix, suffix=suffix):

@@ -68,7 +68,11 @@ _NODE_PREFIX_ONLY = {"sea", "sqlite", "test", "test/reporters"}
 _DEPENDENCY = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 _TOML_SECTION = re.compile(r"(?m)^\s*\[([^\[\]\n]+)\][ \t]*(?:#.*)?$")
 _TOML_ASSIGNMENT = re.compile(r"""(?m)^[ \t]*["']?([\w.-]+)["']?[ \t]*=[ \t]*""")
-_TOML_TOKEN = re.compile(r"""("[^"\n]*"|'[^'\n]*')|#[^\n]*|([\[\]{}])|\n""")
+_TOML_TOKEN = re.compile(
+    r'("""(?:\\[\s\S]|(?!""")[^\\])*"{3,5}'
+    r'|"(?:\\[^\n]|[^"\\\n])*"'
+    r"|'[^'\n]*')|#[^\n]*|([\[\]{}])|\n"
+)
 
 
 def _normalize(name):
@@ -89,7 +93,9 @@ def _toml_array_strings(text, start):
     for token in _TOML_TOKEN.finditer(text, start):
         if token[1]:
             if stack and stack[-1] == "[":
-                strings.append(token[1][1:-1])
+                quoted = token[1]
+                width = 3 if quoted.startswith('"""') else 1
+                strings.append(quoted[width:-width])
         elif token[2] in ("[", "{"):
             stack.append(token[2])
         elif token[2]:

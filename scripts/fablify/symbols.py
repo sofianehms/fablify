@@ -73,6 +73,7 @@ _TOML_TOKEN = re.compile(
     r'|"(?:\\[^\n]|[^"\\\n])*"'
     r"|'[^'\n]*')|#[^\n]*|([\[\]{}])|\n"
 )
+_TOML_LINE_CONTINUATION = re.compile(r"\\[ \t]*\r?\n[ \t\r\n]*|(\\[\s\S])")
 
 
 def _normalize(name):
@@ -95,7 +96,11 @@ def _toml_array_strings(text, start):
             if stack and stack[-1] == "[":
                 quoted = token[1]
                 width = 3 if quoted.startswith('"""') else 1
-                strings.append(quoted[width:-width])
+                value = quoted[width:-width]
+                if width == 3:
+                    # Preserve escaped pairs so an escaped backslash cannot start a continuation.
+                    value = _TOML_LINE_CONTINUATION.sub(r"\1", value)
+                strings.append(value)
         elif token[2] in ("[", "{"):
             stack.append(token[2])
         elif token[2]:

@@ -90,6 +90,9 @@ test = ["test-tool"]
         for specification in (
             '"""requests"""',
             '"""\nrequests\n"""',
+            '"""\\\n    requests"""',
+            '"""\\ \t\r\n\r\n    reque\\\n    sts"""',
+            r'''"""requests; platform_release == 'a\\\" ] # b'"""''',
             r'''"requests; platform_release == 'a\" ] # b'"''',
         ):
             with self.subTest(specification=specification):

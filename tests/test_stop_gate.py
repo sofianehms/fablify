@@ -2,12 +2,10 @@ import json
 import os
 from pathlib import Path
 import shlex
-import subprocess
 import sys
 import tempfile
-import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from scripts.fablify import stop_gate
 from scripts.fablify.journal import journal_path
@@ -339,13 +337,18 @@ class FeatureTests(unittest.TestCase):
             self.assertIsNone(self.stop(cwd=str(project)))
             self.assertEqual(self.stop(cwd=str(project), session_id="other"), warning)
 
-    def test_trivial_command_finishes_under_one_second(self):
+    def test_trivial_command_runs_once_for_unchanged_fingerprint(self):
         self.repo.configure('python -c "pass"')
-        # The budget covers the gate's own logic, not interpreter start-up, which
-        # can exceed one second on a loaded CI runner.
-        start = time.monotonic()
-        subprocess.run([sys.executable, "-c", "pass"], check=True)
-        baseline = time.monotonic() - start
-        start = time.monotonic()
-        self.assertIsNone(self.stop())
-        self.assertLess(time.monotonic() - start - baseline, 1)
+        with patch.multiple(
+            stop_gate.gitutil,
+            toplevel=Mock(return_value=self.repo.root),
+            head=Mock(return_value=self.revision),
+            fingerprint=Mock(return_value="unchanged"),
+            is_dirty=Mock(return_value=False),
+        ), patch.object(stop_gate.proc, "run", return_value=stop_gate.proc.Result(
+            code=0, output="", timed_out=False, duration_s=0,
+        )) as run:
+            self.assertIsNone(stop_gate.handle(self.event))
+            self.assertIsNone(stop_gate.handle(self.event))
+
+        run.assert_called_once_with(["python", "-c", "pass"], cwd=self.repo.root, timeout_s=300)

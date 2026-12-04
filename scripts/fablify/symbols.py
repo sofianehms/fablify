@@ -68,7 +68,12 @@ _NODE_PREFIX_ONLY = {"sea", "sqlite", "test", "test/reporters"}
 _DEPENDENCY = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 _TOML_SECTION = re.compile(r"(?m)^\s*\[([^\[\]\n]+)\][ \t]*(?:#.*)?$")
 _TOML_ASSIGNMENT = re.compile(r"""(?m)^[ \t]*["']?([\w.-]+)["']?[ \t]*=[ \t]*""")
-_TOML_TOKEN = re.compile(r"""("[^"\n]*"|'[^'\n]*')|#[^\n]*|([\[\]{}])|\n""")
+_TOML_TOKEN = re.compile(
+    r'("""(?:\\[\s\S]|(?!""")[^\\])*"{3,5}'
+    r'|"(?:\\[^\n]|[^"\\\n])*"'
+    r"|'[^'\n]*')|#[^\n]*|([\[\]{}])|\n"
+)
+_TOML_LINE_CONTINUATION = re.compile(r"\\[ \t]*\r?\n[ \t\r\n]*|(\\[\s\S])")
 
 
 def _normalize(name):
@@ -89,7 +94,13 @@ def _toml_array_strings(text, start):
     for token in _TOML_TOKEN.finditer(text, start):
         if token[1]:
             if stack and stack[-1] == "[":
-                strings.append(token[1][1:-1])
+                quoted = token[1]
+                width = 3 if quoted.startswith('"""') else 1
+                value = quoted[width:-width]
+                if width == 3:
+                    # Preserve escaped pairs so an escaped backslash cannot start a continuation.
+                    value = _TOML_LINE_CONTINUATION.sub(r"\1", value)
+                strings.append(value)
         elif token[2] in ("[", "{"):
             stack.append(token[2])
         elif token[2]:

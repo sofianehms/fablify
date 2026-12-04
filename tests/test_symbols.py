@@ -54,7 +54,8 @@ const example = "require('string')";
 
     def test_python_standard_library(self):
         self.repo.write(".venv/lib/python3.12/site-packages/.keep", "")
-        self.assertEqual(self.findings("import json"), [])
+        self.assertEqual(self.findings("import json, missing"),
+                         [("missing", "Python package not installed?")])
 
     def test_venv_package_is_present_without_importing_it(self):
         marker = self.repo.root / "imported"
@@ -84,6 +85,21 @@ test = ["test-tool"]
     def test_manifest_without_dependency_declaration_is_ignored(self):
         self.repo.write("pyproject.toml", "[build-system]\nrequires = ['setuptools']\n")
         self.assertEqual(self.findings("import missing"), [])
+
+    def test_python_dependency_fallback_handles_basic_string_quotes(self):
+        for specification in (
+            '"""requests"""',
+            '"""\nrequests\n"""',
+            '"""\\\n    requests"""',
+            '"""\\ \t\r\n\r\n    reque\\\n    sts"""',
+            r'''"""requests; platform_release == 'a\\\" ] # b'"""''',
+            r'''"requests; platform_release == 'a\" ] # b'"''',
+        ):
+            with self.subTest(specification=specification):
+                self.repo.write("pyproject.toml",
+                                f'[project]\ndependencies = [{specification}, "another-package"]\n')
+                self.assertEqual(self.findings("import requests, another_package, missing"),
+                                 [("missing", "Python package not installed?")])
 
     def test_inline_optional_dependencies(self):
         self.repo.write("pyproject.toml", """

@@ -19,10 +19,10 @@ _CATEGORIES = (*_BLOCKING_CATEGORIES, "criterion", "other")
 _REQUIRED_TEXT = ("id", "file", "summary")
 _OPTIONAL_TEXT = ("criterion", "regression_of")
 _FINDING_FIELDS = {*_REQUIRED_TEXT, *_OPTIONAL_TEXT, "severity", "category", "line", "evidence"}
-# Placeholders such as ``{file name}`` and brackets that do not open a JSON
-# value (``[Review summary]``) are prose; only real containers are decoded.
+# Skip prose placeholders and headings before trying to decode containers.
 _CONTAINER_START = re.compile(
     r"\{[A-Za-z]+(?:[ \t]+[A-Za-z]+)*\}"
+    r"|\[[ \t]*[0-9]+(?:[ \t]+[A-Za-z]+)+[ \t]*(?:\]|(?=\r?\n|\Z))"
     r"|(?P<start>\{|\[(?=\s*(?:[\[\]{\"\-\d]|true\b|false\b|null\b)))"
 )
 
@@ -91,7 +91,11 @@ def _has_reference(finding, field):
 
 
 def validate(output_text: str, out_of_scope_files: Iterable[str]) -> tuple[dict, list[str]]:
-    """Return normalized review output and severity warnings, or raise ValueError."""
+    """Return normalized review output and severity warnings, or raise ValueError.
+
+    output_text is a string containing the review JSON and any surrounding prose.
+    out_of_scope_files is an iterable of file path strings matched against findings.
+    """
     result = _first_object(output_text)
     _check_review(result)
     warnings = []
